@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data:">
+<title>IncogBee</title>
+<style>
+  /* Dark is the default. Light kicks in via prefers-color-scheme when
+     nativeTheme.themeSource is set to "light". */
+  :root {
+    --accent: #3d7be8;
+    --bar: #1a1e24;
+    --ink: #e8ebef;
+    --muted: #98a2ad;
+    --line: #333a42;
+    --field: #12151a;
+    --hover: rgba(255, 255, 255, 0.08);
+    --press: rgba(255, 255, 255, 0.14);
+    --chip: rgba(255, 255, 255, 0.06);
+    --chrome: color-mix(in srgb, var(--accent) 14%, var(--bar));
+    --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bar: #f0f2f5;
+      --ink: #1b1f24;
+      --muted: #5d6670;
+      --line: #c5cbd3;
+      --field: #ffffff;
+      --hover: rgba(0, 0, 0, 0.06);
+      --press: rgba(0, 0, 0, 0.1);
+      --chip: rgba(0, 0, 0, 0.04);
+      --chrome: color-mix(in srgb, var(--accent) 8%, var(--bar));
+      --shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+      color-scheme: light;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font: 12.5px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--chrome);
+    user-select: none;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  svg { display: block; pointer-events: none; }
+
+  /* ---- tab strip ---- */
+  #strip {
+    height: 32px;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    padding: 4px 8px 0;
+    background: var(--chrome);
+  }
+  #tabs { display: flex; gap: 2px; min-width: 0; flex: 0 1 auto; }
+  .tab {
+    --tab: #6b7a8c;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    width: 200px;
+    min-width: 56px;
+    flex: 0 1 200px;
+    padding: 0 4px 0 8px;
+    border-radius: 8px 8px 0 0;
+    cursor: default;
+    color: var(--muted);
+    transition: background 120ms ease, color 120ms ease;
+    box-shadow: inset 0 2px 0 color-mix(in srgb, var(--tab) 45%, transparent);
+  }
+  .tab:hover { background: var(--hover); }
+  .tab.active {
+    background: color-mix(in srgb, var(--accent) 10%, var(--field));
+    color: var(--ink);
+    box-shadow: inset 0 2px 0 var(--tab);
+  }
+
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tab);
+  }
+  .tab.loading .dot { animation: pulse 0.9s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) {
+    .tab.loading .dot { animation: none; opacity: 0.5; }
+    .icon-btn, .nav { transition: none; }
+  }
+
+  .fav { flex: none; width: 12px; height: 12px; object-fit: contain; }
+  .label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 5px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .name { flex: none; max-width: 100px; overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--ink); }
+  .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .rename {
+    flex: 1;
+    min-width: 0;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--tab);
+    border-radius: 5px;
+    background: var(--field);
+    color: var(--ink);
+    font: inherit;
+    user-select: text;
+  }
+
+  .close, #new {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: background 120ms ease, color 120ms ease, transform 80ms ease;
+  }
+  .close:hover, #new:hover { background: var(--hover); color: var(--ink); }
+  .close:active, #new:active { background: var(--press); transform: scale(0.92); }
+  #new { margin: 0 0 4px 2px; background: var(--chip); box-shadow: var(--shadow); }
+
+  /* ---- toolbar ---- */
+  #toolbar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 6px;
+    background: var(--chrome);
+    border-bottom: 1.5px solid var(--accent);
+  }
+
+  .nav-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: var(--chip);
+    box-shadow: var(--shadow);
+  }
+
+  .icon-btn {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    color: var(--ink);
+    display: grid;
+    place-items: center;
+    background: transparent;
+    transition: background 120ms ease, color 120ms ease, transform 80ms ease, opacity 120ms ease;
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--hover); }
+  .icon-btn:active:not(:disabled) { background: var(--press); transform: scale(0.94); }
+  .icon-btn:disabled { color: var(--muted); opacity: 0.4; cursor: default; }
+  .icon-btn.small { width: 22px; height: 22px; border-radius: 6px; }
+
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 2px;
+  }
+
+  .field {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 4px 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--field);
+    box-shadow: var(--shadow);
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+  .field:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    user-select: text;
+  }
+  .field input::placeholder { color: var(--muted); }
+
+  .sec { display: none; flex: none; align-items: center; gap: 4px; color: var(--muted); }
+  .sec.secure, .sec.insecure { display: inline-flex; }
+  .sec .warn { display: none; font-size: 11px; font-weight: 600; color: #ef6a55; }
+  .sec.insecure .warn { display: inline; }
+  .sec.insecure .lock { display: none; }
+
+  #findCount { flex: none; color: var(--muted); font-size: 11px; min-width: 48px; text-align: right; }
+</style>
+</head>
+<body>
+  <div id="strip">
+    <div id="tabs" role="tablist"></div>
+    <button id="new" class="icon-btn" aria-label="New tab" title="New tab (Ctrl/Cmd+T)">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </div>
+
+  <div id="toolbar">
+    <div class="nav-group" role="group" aria-label="Navigation">
+      <button class="icon-btn" id="back" aria-label="Back" title="Back">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="forward" aria-label="Forward" title="Forward">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="reload" aria-label="Reload" title="Reload">
+        <svg class="ico-reload" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M13.5 3.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <svg class="ico-stop" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" hidden>
+          <rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="field" id="addressField">
+      <span class="sec" id="sec">
+        <svg class="lock" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/>
+          <path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+        <span class="warn">Not secure</span>
+      </span>
+      <input id="address" type="text" spellcheck="false" autocomplete="off"
+             placeholder="Search or enter address" aria-label="Address">
+    </div>
+
+    <div class="field" id="findField" hidden>
+      <input id="findInput" type="text" spellcheck="false" autocomplete="off"
+             placeholder="Find in page" aria-label="Find in page">
+      <span id="findCount"></span>
+      <button class="icon-btn small" id="findPrev" aria-label="Previous match" title="Previous (Shift+Enter)">
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <path d="M3 10l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn small" id="findNext" aria-label="Next match" title="Next (Enter)">
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn small" id="findClose" aria-label="Close find" title="Close (Esc)">
+        <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="toolbar-actions">
+      <button class="icon-btn" id="theme" aria-label="Toggle theme" title="Toggle theme">
+        <svg class="ico-moon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M13.2 9.4A5.6 5.6 0 0 1 6.6 2.8 5.8 5.8 0 1 0 13.2 9.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        <svg class="ico-sun" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden>
+          <circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.2 3.2l1.3 1.3M11.5 11.5l1.3 1.3M12.8 3.2l-1.3 1.3M4.5 11.5l-1.3 1.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="gear" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M6.5 1.5h3l.4 1.6a4.8 4.8 0 0 1 1.2.7l1.6-.5 1.5 2.6-1.2 1.1c.1.4.1.7.1 1s0 .6-.1 1l1.2 1.1-1.5 2.6-1.6-.5a4.8 4.8 0 0 1-1.2.7l-.4 1.6h-3l-.4-1.6a4.8 4.8 0 0 1-1.2-.7l-1.6.5L1.6 9.9l1.2-1.1A4.9 4.9 0 0 1 2.7 8c0-.3 0-.6.1-1L1.6 5.9 3.1 3.3l1.6.5a4.8 4.8 0 0 1 1.2-.7L6.5 1.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+          <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.2"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

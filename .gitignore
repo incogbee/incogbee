@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out/
+*.log
+.DS_Store
+Thumbs.db
+*.AppImage
+*.deb
+*.rpm
+*.exe
+*.dmg
+*.blockmap
+.env
+.env.*
+!.env.example

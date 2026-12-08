@@ -1,0 +1,29 @@
+{
+  "name": "incogbee",
+  "productName": "IncogBee",
+  "version": "1.1.0",
+  "description": "A tiny browser where every tab is its own colour-coded, isolated, in-memory session",
+  "author": "IncogBee",
+  "license": "MIT",
+  "homepage": "https://github.com/incogbee/incogbee",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/incogbee/incogbee.git"
+  },
+  "bugs": {
+    "url": "https://github.com/incogbee/incogbee/issues"
+  },
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder",
+    "dist:linux": "electron-builder --linux",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

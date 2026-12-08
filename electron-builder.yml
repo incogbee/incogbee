@@ -1,0 +1,68 @@
+appId: com.incogbee.app
+productName: IncogBee
+copyright: Copyright © IncogBee
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - main.js
+  - preload.js
+  - renderer.js
+  - index.html
+  - assets/**/*
+
+asar: true
+
+linux:
+  category: Network
+  icon: build/icon.png
+  target:
+    - AppImage
+    - deb
+  synopsis: Isolated colour-coded browser sessions
+  description: A tiny browser where every tab is its own colour-coded, isolated, in-memory session.
+
+win:
+  icon: build/icon.png
+  # Never request admin for the app itself.
+  requestedExecutionLevel: asInvoker
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+
+# Per-user installer (no admin / no UAC by default).
+# Installs under %LOCALAPPDATA%\Programs\IncogBee.
+nsis:
+  oneClick: false
+  perMachine: false
+  selectPerMachineByDefault: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: IncogBee
+  artifactName: ${productName}-${version}-setup.${ext}
+
+# Zero-install: download and double-click. No registry, no admin.
+portable:
+  requestExecutionLevel: user
+  artifactName: ${productName}-${version}-portable.${ext}
+
+mac:
+  icon: build/icon.png
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+publish:
+  provider: github
+  owner: incogbee
+  repo: incogbee
+  releaseType: draft

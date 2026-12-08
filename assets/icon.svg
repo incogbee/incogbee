@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#14171b"/>
+  <g transform="translate(76 76) scale(0.9)">
+    <clipPath id="beeCell">
+      <polygon points="200,35 251.96,65 251.96,125 200,155 148.04,125 148.04,65"/>
+    </clipPath>
+    <g fill="#d7f3f6" stroke="#14171b" stroke-opacity="0.18" stroke-width="3">
+      <ellipse cx="170" cy="40" rx="15" ry="27" transform="rotate(-30 170 40)"/>
+      <ellipse cx="230" cy="40" rx="15" ry="27" transform="rotate(30 230 40)"/>
+    </g>
+    <g stroke-width="10" stroke-linejoin="round">
+      <polygon points="200,35 251.96,65 251.96,125 200,155 148.04,125 148.04,65" fill="#e0a010" stroke="#e0a010"/>
+      <g clip-path="url(#beeCell)" fill="#14171b">
+        <rect x="140" y="78" width="120" height="15"/>
+        <rect x="140" y="108" width="120" height="15"/>
+      </g>
+      <polygon points="139.4,140 191.36,170 191.36,230 139.4,260 87.44,230 87.44,170" fill="#8b5cf6" stroke="#8b5cf6"/>
+      <polygon points="260.6,140 312.56,170 312.56,230 260.6,260 208.64,230 208.64,170" fill="#ef6a55" stroke="#ef6a55"/>
+      <polygon points="200,245 251.96,275 251.96,335 200,365 148.04,335 148.04,275" fill="#1aa7b8" stroke="#1aa7b8"/>
+    </g>
+  </g>
+</svg>

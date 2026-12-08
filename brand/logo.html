@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incogbee logo</title>
+<style>
+  :root {
+    --page: #f4f5f7;
+    --ink: #14171b;
+    --muted: #5d6670;
+    --line: #d5d9df;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #181b20; --ink: #eef0f3; --muted: #98a2ad; --line: #2e343b; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 56px 24px 72px; }
+  h2 { margin: 56px 0 16px; font-size: 18px; font-weight: 650; }
+  p { margin: 0; color: var(--muted); }
+
+  .hero { display: flex; align-items: center; gap: 40px; flex-wrap: wrap; }
+  .hero svg { width: 220px; height: 220px; flex: none; }
+  .word {
+    margin: 0;
+    font: 750 64px/1 ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: -0.03em;
+  }
+  .hero p { margin-top: 12px; font-size: 18px; }
+  .actions { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; color: var(--ink);
+    padding: 9px 16px; border-radius: 10px;
+    border: 1px solid var(--line); background: transparent; cursor: pointer;
+  }
+  button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  button:focus-visible { outline: 2px solid #1aa7b8; outline-offset: 2px; }
+
+  .row { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; }
+  .row svg { display: block; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .panel {
+    border-radius: 16px; padding: 32px; min-height: 180px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .panel svg { width: 72px; height: 72px; flex: none; }
+  .panel b { font: 750 30px/1 ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.03em; }
+  .on-light { background: #f6f7f9; color: #14171b; border: 1px solid var(--line); }
+  .on-dark { background: #14171b; color: #eef0f3; }
+
+  .swatches { display: flex; gap: 12px; flex-wrap: wrap; }
+  .sw { width: 128px; }
+  .sw i { display: block; height: 64px; border-radius: 12px; margin-bottom: 8px; }
+  .sw span { display: block; font-weight: 600; font-size: 14px; }
+  .sw small { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<!-- The mark. Four cells: three session colours and an amber cell that is the bee. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="0 0 400 400">
+      <clipPath id="beeCell">
+        <polygon points="200,35 251.96,65 251.96,125 200,155 148.04,125 148.04,65"/>
+      </clipPath>
+
+      <!-- wings sit behind the bee cell and peek out above it -->
+      <g fill="#d7f3f6" stroke="#14171b" stroke-opacity="0.18" stroke-width="3">
+        <ellipse cx="170" cy="40" rx="15" ry="27" transform="rotate(-30 170 40)"/>
+        <ellipse cx="230" cy="40" rx="15" ry="27" transform="rotate(30 230 40)"/>
+      </g>
+
+      <g stroke-width="10" stroke-linejoin="round">
+        <!-- bee cell -->
+        <polygon points="200,35 251.96,65 251.96,125 200,155 148.04,125 148.04,65" fill="#e0a010" stroke="#e0a010"/>
+        <g clip-path="url(#beeCell)" fill="#14171b">
+          <rect x="140" y="78" width="120" height="15"/>
+          <rect x="140" y="108" width="120" height="15"/>
+        </g>
+        <!-- session cells -->
+        <polygon points="139.4,140 191.36,170 191.36,230 139.4,260 87.44,230 87.44,170" fill="#8b5cf6" stroke="#8b5cf6"/>
+        <polygon points="260.6,140 312.56,170 312.56,230 260.6,260 208.64,230 208.64,170" fill="#ef6a55" stroke="#ef6a55"/>
+        <polygon points="200,245 251.96,275 251.96,335 200,365 148.04,335 148.04,275" fill="#1aa7b8" stroke="#1aa7b8"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<main>
+  <section class="hero">
+    <svg viewBox="0 0 400 400" role="img" aria-label="Incogbee mark"><use href="#mark"/></svg>
+    <div>
+      <h1 class="word">incogbee</h1>
+      <p>Every tab is its own cell.</p>
+      <div class="actions">
+        <button id="dlSvg">Download mark (SVG)</button>
+        <button id="dlPng">Download mark (PNG, 1024 px)</button>
+      </div>
+    </div>
+  </section>
+
+  <h2>App icon</h2>
+  <div class="row">
+    <svg width="160" height="160" viewBox="0 0 512 512" role="img" aria-label="Incogbee app icon">
+      <rect width="512" height="512" rx="112" fill="#14171b"/>
+      <use href="#mark" x="76" y="76" width="360" height="360"/>
+    </svg>
+    <svg width="96" height="96" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#14171b"/><use href="#mark" x="76" y="76" width="360" height="360"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#14171b"/><use href="#mark" x="76" y="76" width="360" height="360"/></svg>
+    <svg width="32" height="32" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#14171b"/><use href="#mark" x="76" y="76" width="360" height="360"/></svg>
+    <svg width="16" height="16" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#14171b"/><use href="#mark" x="76" y="76" width="360" height="360"/></svg>
+  </div>
+
+  <h2>On light and dark</h2>
+  <div class="panels">
+    <div class="panel on-light">
+      <svg viewBox="0 0 400 400" aria-hidden="true"><use href="#mark"/></svg>
+      <b>incogbee</b>
+    </div>
+    <div class="panel on-dark">
+      <svg viewBox="0 0 400 400" aria-hidden="true"><use href="#mark"/></svg>
+      <b>incogbee</b>
+    </div>
+  </div>
+
+  <h2>Colors</h2>
+  <div class="swatches">
+    <div class="sw"><i style="background:#e0a010"></i><span>Amber</span><small>#e0a010, the bee</small></div>
+    <div class="sw"><i style="background:#8b5cf6"></i><span>Violet</span><small>#8b5cf6</small></div>
+    <div class="sw"><i style="background:#ef6a55"></i><span>Coral</span><small>#ef6a55</small></div>
+    <div class="sw"><i style="background:#1aa7b8"></i><span>Teal</span><small>#1aa7b8</small></div>
+    <div class="sw"><i style="background:#14171b"></i><span>Ink</span><small>#14171b</small></div>
+  </div>
+</main>
+
+<script>
+  const markSvg = () =>
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">' +
+    document.getElementById('mark').innerHTML + '</svg>';
+
+  function save(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  document.getElementById('dlSvg').onclick = () =>
+    save(new Blob([markSvg()], { type: 'image/svg+xml' }), 'incogbee-mark.svg');
+
+  document.getElementById('dlPng').onclick = () => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 1024;
+      c.getContext('2d').drawImage(img, 0, 0, 1024, 1024);
+      c.toBlob((b) => save(b, 'incogbee-mark.png'));
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markSvg());
+  };
+</script>
+</body>
+</html>
