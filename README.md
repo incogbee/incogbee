@@ -52,16 +52,16 @@ Outputs land in `dist/`.
 
 ## Release
 
-1. Bump `version` in `package.json`.
+1. Bump `version` in `package.json` to match the tag (e.g. `1.1.2`).
 2. Commit and push to `main`.
-3. Tag and push:
+3. Tag and push the **same** version:
 
 ```bash
-git tag v1.1.1
-git push origin v1.1.1
+git tag v1.1.2
+git push origin v1.1.2
 ```
 
-The **Release** workflow builds Linux, Windows, and macOS, then attaches artifacts to a **draft** GitHub Release for that tag. Review the draft, then publish it.
+The **Release** workflow also syncs `package.json` from the tag (`v1.1.2` → `1.1.2`) so a mismatched file still publishes under the tag version. It builds Linux, Windows, and macOS (Intel + Apple Silicon), then attaches artifacts to a **draft** GitHub Release. Review the draft, then publish it.
 
 CI also packages on every push/PR (artifacts uploaded, not published).
 
