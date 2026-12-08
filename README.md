@@ -4,6 +4,8 @@ A tiny desktop browser where **every tab is its own colour-coded, isolated, in-m
 
 Cookies, localStorage, cache, and service workers do not cross tabs. Close a tab and that session is wiped.
 
+IncogBee **isolates sessions**; it does **not** anonymize you. Tabs still share your IP address and a similar browser fingerprint. Pair it with a VPN or proxy when you need network-level privacy.
+
 <img src="assets/mark.svg" alt="IncogBee mark" width="96" height="96">
 
 ## Download
@@ -39,6 +41,14 @@ npm start
 ```
 
 Requires Node 20+ and Electron’s usual system libraries (on Fedora/WSL: NSS, GTK3, etc.).
+
+The window icon is [`assets/icon.png`](assets/icon.png) (also copied to [`build/icon.png`](build/icon.png) for packaged builds). Logo sources live under [`brand/`](brand/logo.html).
+
+### Keep Electron current
+
+Electron ships its own Chromium. Stale Electron means unpatched browser code for every user. Dependabot opens PRs for `electron` (and other npm deps); prefer bumping Electron promptly after release CI stays green.
+
+Current stack: Electron **45** (check `npx electron -p "process.versions"` for the bundled Chromium).
 
 ## Build packages
 

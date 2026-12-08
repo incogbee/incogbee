@@ -19,6 +19,7 @@ linux:
   category: Network
   icon: build/icon.png
   maintainer: IncogBee <hello@incogbee.com>
+  syncDesktopName: true
   target:
     - AppImage
     - deb
