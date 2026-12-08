@@ -1,0 +1,87 @@
+# IncogBee
+
+A tiny desktop browser where **every tab is its own colour-coded, isolated, in-memory session**.
+
+Cookies, localStorage, cache, and service workers do not cross tabs. Close a tab and that session is wiped.
+
+![IncogBee mark](assets/mark.svg)
+
+## Download
+
+Prebuilt apps are published from GitHub Actions:
+
+**[Releases](https://github.com/incogbee/incogbee/releases)**
+
+| Platform | Artifact | Notes |
+| --- | --- | --- |
+| Windows | `IncogBee-*-portable.exe` | No install, no admin — download and run |
+| Windows | `IncogBee-*-setup.exe` | Per-user installer (`%LOCALAPPDATA%`), no UAC by default |
+| Linux | `.AppImage`, `.deb` | AppImage needs execute bit; deb for Debian/Ubuntu |
+| macOS | `.dmg`, `.zip` | Unsigned builds may need Gatekeeper override |
+
+Windows builds run as a normal user (`asInvoker`). Machine-wide install is optional in the setup wizard and is the only path that may prompt for elevation.
+
+## Features
+
+- Isolated in-memory session per tab
+- Colour-coded sessions (rename, recolour, duplicate)
+- Find in page, zoom, keyboard shortcuts
+- Dark theme by default, with a light/dark toggle
+- Cookie-safe favicon loading (fetched without credentials)
+- Compact chrome with a settings menu (no classic menu bar on Windows/Linux)
+
+## Develop locally
+
+```bash
+npm install
+npm start
+```
+
+Requires Node 20+ and Electron’s usual system libraries (on Fedora/WSL: NSS, GTK3, etc.).
+
+## Build packages
+
+```bash
+npm run dist:linux   # AppImage + deb
+npm run dist:win     # portable + setup (cross-build from Linux needs extra tooling; CI builds on windows-latest)
+npm run dist:mac     # dmg + zip (macOS runners)
+```
+
+Outputs land in `dist/`.
+
+## Release
+
+1. Bump `version` in `package.json`.
+2. Commit and push to `main`.
+3. Tag and push:
+
+```bash
+git tag v1.1.1
+git push origin v1.1.1
+```
+
+The **Release** workflow builds Linux, Windows, and macOS, then attaches artifacts to a **draft** GitHub Release for that tag. Review the draft, then publish it.
+
+CI also packages on every push/PR (artifacts uploaded, not published).
+
+## Windows signing & Smart App Control
+
+Current release builds are **unsigned**. On Windows 11 with Smart App Control enabled, unsigned apps can be blocked. SmartScreen may also warn until a publisher builds reputation.
+
+To ship signed Windows builds:
+
+1. Get an Authenticode code-signing certificate from a CA in the [Microsoft Trusted Root Program](https://learn.microsoft.com/en-us/security/trusted-root/program-requirements) (OV is enough; EV no longer bypasses SmartScreen), or use [Azure Artifact Signing](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options).
+2. Add GitHub Actions secrets on this repo, for example:
+   - `WIN_CSC_LINK` — base64-encoded `.pfx` (or a fetchable URL)
+   - `WIN_CSC_KEY_PASSWORD` — certificate password
+3. Ensure the Windows release job passes those env vars and does **not** set `CSC_IDENTITY_AUTO_DISCOVERY=false`.
+
+electron-builder will then Authenticode-sign the app, portable wrapper, and installer. New certificates still need download reputation over time for quieter SmartScreen prompts.
+
+## Brand
+
+Logo sheet and mark live under [`brand/`](brand/logo.html) and [`assets/`](assets/).
+
+## License
+
+MIT

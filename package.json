@@ -5,13 +5,13 @@
   "description": "A tiny browser where every tab is its own colour-coded, isolated, in-memory session",
   "author": "IncogBee <hello@incogbee.com>",
   "license": "MIT",
-  "homepage": "https://github.com/incogbee/incogbee-app",
+  "homepage": "https://github.com/incogbee/incogbee",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/incogbee/incogbee-app.git"
+    "url": "git+https://github.com/incogbee/incogbee.git"
   },
   "bugs": {
-    "url": "https://github.com/incogbee/incogbee-app/issues"
+    "url": "https://github.com/incogbee/incogbee/issues"
   },
   "main": "main.js",
   "scripts": {
