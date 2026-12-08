@@ -1,4 +1,5 @@
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, clipboard, net, nativeTheme } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -7,6 +8,7 @@ app.setName('IncogBee');
 const CHROME_HEIGHT = 68; // tab strip (32) + toolbar (36)
 const ICON = path.join(__dirname, 'assets', 'icon.png');
 const PREFS_PATH = () => path.join(app.getPath('userData'), 'prefs.json');
+const SESSIONS_PATH = () => path.join(app.getPath('userData'), 'sessions.json');
 
 function loadPrefs() {
   try {
@@ -26,6 +28,144 @@ function savePrefs(patch) {
   return next;
 }
 
+function loadSessions() {
+  try {
+    const data = JSON.parse(fs.readFileSync(SESSIONS_PATH(), 'utf8'));
+    return { sessions: Array.isArray(data.sessions) ? data.sessions : [] };
+  } catch {
+    return { sessions: [] };
+  }
+}
+
+function writeSessions(data) {
+  try {
+    fs.writeFileSync(SESSIONS_PATH(), JSON.stringify({ sessions: data.sessions || [] }));
+  } catch {
+    /* sessions are best-effort */
+  }
+}
+
+function isBlankUrl(url) {
+  return !url || url === 'about:blank';
+}
+
+function activeIsBlank() {
+  const wc = activeWebContents();
+  if (!wc) return true;
+  return isBlankUrl(wc.getURL());
+}
+
+function captureOpenTabs() {
+  return [...tabs.values()]
+    .map((t) => {
+      const url = t.view.webContents.getURL();
+      return {
+        url,
+        name: t.name || '',
+        color: t.color,
+      };
+    })
+    .filter((t) => /^https?:/i.test(t.url));
+}
+
+function listSavedSessions() {
+  return loadSessions().sessions;
+}
+
+function saveOpenTabsAs(name) {
+  const tabList = captureOpenTabs();
+  if (!tabList.length) return { ok: false, error: 'no-tabs' };
+  const data = loadSessions();
+  const session = {
+    id: crypto.randomUUID(),
+    name: String(name ?? '').trim().slice(0, 48) || 'Saved session',
+    createdAt: Date.now(),
+    tabs: tabList,
+  };
+  data.sessions.unshift(session);
+  writeSessions(data);
+  return { ok: true, session };
+}
+
+function renameSavedSession(id, name) {
+  const data = loadSessions();
+  const session = data.sessions.find((s) => s.id === id);
+  if (!session) return { ok: false, error: 'missing' };
+  session.name = String(name ?? '').trim().slice(0, 48) || session.name;
+  writeSessions(data);
+  return { ok: true, session };
+}
+
+function deleteSavedSession(id) {
+  const data = loadSessions();
+  const next = data.sessions.filter((s) => s.id !== id);
+  if (next.length === data.sessions.length) return { ok: false, error: 'missing' };
+  writeSessions({ sessions: next });
+  return { ok: true };
+}
+
+function openSavedSession(id) {
+  const session = loadSessions().sessions.find((s) => s.id === id);
+  if (!session) return { ok: false, error: 'missing' };
+  const entries = (session.tabs || []).filter((t) => t && /^https?:/i.test(t.url));
+  if (!entries.length) return { ok: false, error: 'empty' };
+
+  const blankIds = [...tabs.entries()]
+    .filter(([, t]) => isBlankUrl(t.view.webContents.getURL()))
+    .map(([tabId]) => tabId);
+  const hadRealTabs = [...tabs.values()].some((t) => !isBlankUrl(t.view.webContents.getURL()));
+
+  for (const entry of entries) {
+    createTab(entry.url, { name: entry.name || '', color: entry.color });
+  }
+
+  // Drop leftover welcome blanks when they were the only tabs before restore.
+  if (!hadRealTabs) {
+    for (const blankId of blankIds) closeTab(blankId);
+  }
+
+  return { ok: true };
+}
+
+function showWelcome() {
+  for (const [id, t] of tabs) {
+    if (isBlankUrl(t.view.webContents.getURL())) {
+      if (id === activeId) {
+        layout();
+        push();
+        ui.webContents.focus();
+        toUi('focus-address');
+        toUi('refresh-sessions');
+      } else {
+        activate(id);
+      }
+      return;
+    }
+  }
+  createTab();
+}
+
+function setChromeOverlay(on) {
+  chromeOverlay = !!on;
+  layout();
+}
+
+function promptSaveSession() {
+  setChromeOverlay(true);
+  ui.webContents.focus();
+  toUi('prompt-save-session', captureOpenTabs().length);
+}
+
+function newTabOrFocus() {
+  // Alone on the welcome blank → focus the address bar instead of stacking blanks.
+  if (tabs.size === 1 && activeIsBlank()) {
+    ui.webContents.focus();
+    toUi('focus-address');
+    return;
+  }
+  createTab();
+}
+
 function applyTheme(source) {
   const theme = source === 'light' ? 'light' : 'dark';
   nativeTheme.themeSource = theme;
@@ -41,23 +181,15 @@ function toggleTheme() {
   return applyTheme(nativeTheme.shouldUseDarkColors ? 'light' : 'dark');
 }
 
-// Session colours. Each open tab takes a free one; the person can change it.
-const COLORS = [
-  { name: 'Blue', hex: '#3d7be8' },
-  { name: 'Coral', hex: '#ef6a55' },
-  { name: 'Amber', hex: '#e0a010' },
-  { name: 'Green', hex: '#2fa66a' },
-  { name: 'Violet', hex: '#8b5cf6' },
-  { name: 'Pink', hex: '#e0569b' },
-  { name: 'Teal', hex: '#1aa7b8' },
-  { name: 'Slate', hex: '#6b7a8c' },
-];
+// Default palette for new tabs. People can pick any RGB colour afterwards.
+const COLORS = ['#3d7be8', '#ef6a55', '#e0a010', '#2fa66a', '#8b5cf6', '#e0569b', '#1aa7b8', '#6b7a8c'];
 
 let win = null;
 let ui = null; // the view that draws the tab strip and address bar
-const tabs = new Map(); // id -> { id, view, title, name, colorIdx, faviconUrl }
+const tabs = new Map(); // id -> { id, view, title, name, color, faviconUrl }
 let activeId = null;
 let nextId = 1;
+let chromeOverlay = false; // full-window chrome while a modal is open
 
 // ---------- helpers ----------
 
@@ -70,10 +202,19 @@ function toUrl(input) {
   return 'https://duckduckgo.com/?q=' + encodeURIComponent(text);
 }
 
+function normalizeColor(input) {
+  const raw = String(input ?? '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+    return `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`.toLowerCase();
+  }
+  return null;
+}
+
 function pickColor() {
-  const used = new Set([...tabs.values()].map((t) => t.colorIdx));
-  const free = COLORS.findIndex((_, i) => !used.has(i));
-  return free !== -1 ? free : tabs.size % COLORS.length;
+  const used = new Set([...tabs.values()].map((t) => t.color.toLowerCase()));
+  const free = COLORS.find((hex) => !used.has(hex.toLowerCase()));
+  return free || COLORS[tabs.size % COLORS.length];
 }
 
 function snapshot() {
@@ -89,7 +230,7 @@ function snapshot() {
         loading: wc.isLoading(),
         canGoBack: wc.navigationHistory.canGoBack(),
         canGoForward: wc.navigationHistory.canGoForward(),
-        color: COLORS[t.colorIdx].hex,
+        color: t.color,
       };
     }),
   };
@@ -100,22 +241,40 @@ function toUi(channel, ...args) {
 }
 
 function push() {
+  layout();
   toUi('state', snapshot());
 }
 
 function layout() {
+  if (!win || win.isDestroyed() || !ui) return;
   // Use contentView bounds (not window outer/content bounds) — child
   // WebContentsView coords are relative to contentView. Also required on
   // Linux where 'resize' can report stale getContentBounds() values.
   const { width, height } = win.contentView.getBounds();
-  ui.setBounds({ x: 0, y: 0, width, height: CHROME_HEIGHT });
-  for (const t of tabs.values()) {
-    t.view.setBounds({
-      x: 0,
-      y: CHROME_HEIGHT,
-      width,
-      height: Math.max(0, height - CHROME_HEIGHT),
-    });
+  // Welcome and modals both need the chrome view to cover the page area.
+  const expand = chromeOverlay || activeIsBlank();
+  if (expand) {
+    ui.setBounds({ x: 0, y: 0, width, height });
+    for (const t of tabs.values()) {
+      t.view.setVisible(false);
+      t.view.setBounds({
+        x: 0,
+        y: CHROME_HEIGHT,
+        width,
+        height: Math.max(0, height - CHROME_HEIGHT),
+      });
+    }
+  } else {
+    ui.setBounds({ x: 0, y: 0, width, height: CHROME_HEIGHT });
+    for (const t of tabs.values()) {
+      t.view.setVisible(t.id === activeId);
+      t.view.setBounds({
+        x: 0,
+        y: CHROME_HEIGHT,
+        width,
+        height: Math.max(0, height - CHROME_HEIGHT),
+      });
+    }
   }
 }
 
@@ -150,9 +309,9 @@ async function loadFavicon(url) {
 
 // ---------- tabs ----------
 
-function createTab(url = 'about:blank', { name = '' } = {}) {
+function createTab(url = 'about:blank', { name = '', color = '' } = {}) {
   const id = nextId++;
-  const colorIdx = pickColor();
+  const colorHex = normalizeColor(color) || pickColor();
 
   const view = new WebContentsView({
     webPreferences: {
@@ -168,7 +327,7 @@ function createTab(url = 'about:blank', { name = '' } = {}) {
   });
 
   const wc = view.webContents;
-  const tab = { id, view, title: '', name, colorIdx, faviconUrl: '' };
+  const tab = { id, view, title: '', name, color: colorHex, faviconUrl: '' };
   tabs.set(id, tab);
 
   // Deny camera, mic, location, notifications, etc. by default.
@@ -261,12 +420,12 @@ function activate(id) {
   toUi('close-find');
 
   activeId = id;
-  for (const t of tabs.values()) t.view.setVisible(t.id === id);
+  // Visibility is finalized in layout() (hides content under welcome).
   layout();
-  push();
+  toUi('state', snapshot());
 
   const wc = tabs.get(id).view.webContents;
-  if (wc.getURL() === '' || wc.getURL() === 'about:blank') {
+  if (isBlankUrl(wc.getURL())) {
     ui.webContents.focus();
     toUi('focus-address');
   } else {
@@ -321,23 +480,27 @@ function requestRename(id) {
   toUi('rename-tab', id);
 }
 
+function requestColorPick(id) {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  ui.webContents.focus();
+  toUi('pick-color', id, tab.color);
+}
+
+function setTabColor(id, color) {
+  const tab = tabs.get(id);
+  const hex = normalizeColor(color);
+  if (!tab || !hex) return;
+  tab.color = hex;
+  push();
+}
+
 function showTabMenu(id) {
   const tab = tabs.get(id);
   if (!tab) return;
   Menu.buildFromTemplate([
     { label: 'Rename session', accelerator: 'F2', click: () => requestRename(id) },
-    {
-      label: 'Session colour',
-      submenu: COLORS.map((c, i) => ({
-        label: c.name,
-        type: 'radio',
-        checked: tab.colorIdx === i,
-        click: () => {
-          tab.colorIdx = i;
-          push();
-        },
-      })),
-    },
+    { label: 'Change colour…', click: () => requestColorPick(id) },
     { type: 'separator' },
     {
       label: 'Duplicate in new session',
@@ -371,9 +534,18 @@ function openFind() {
 
 function showChromeMenu() {
   const dark = nativeTheme.shouldUseDarkColors;
+  const savable = captureOpenTabs().length > 0;
   Menu.buildFromTemplate([
-    { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
+    { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => newTabOrFocus() },
     { label: 'Rename session', accelerator: 'F2', click: () => activeId && requestRename(activeId) },
+    { type: 'separator' },
+    {
+      label: 'Save open tabs as…',
+      accelerator: 'CmdOrCtrl+Shift+S',
+      enabled: savable,
+      click: () => promptSaveSession(),
+    },
+    { label: 'Saved sessions', click: () => showWelcome() },
     { type: 'separator' },
     { label: 'Find in page', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { type: 'separator' },
@@ -389,7 +561,7 @@ function showChromeMenu() {
 
 const fromUi = (e) => ui && e.sender === ui.webContents;
 
-ipcMain.on('tab:new', (e) => fromUi(e) && createTab());
+ipcMain.on('tab:new', (e) => fromUi(e) && newTabOrFocus());
 ipcMain.on('tab:close', (e, id) => fromUi(e) && closeTab(id));
 ipcMain.on('tab:activate', (e, id) => fromUi(e) && activate(id));
 ipcMain.on('tab:menu', (e, id) => fromUi(e) && showTabMenu(id));
@@ -400,10 +572,22 @@ ipcMain.on('tab:rename', (e, id, name) => {
   tab.name = String(name ?? '').trim().slice(0, 24);
   push();
 });
+ipcMain.on('tab:color', (e, id, color) => fromUi(e) && setTabColor(id, color));
 ipcMain.on('ui:focus', (e) => fromUi(e) && ui.webContents.focus());
 ipcMain.on('menu:chrome', (e) => fromUi(e) && showChromeMenu());
 ipcMain.handle('theme:get', () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'));
 ipcMain.handle('theme:toggle', (e) => (fromUi(e) ? toggleTheme() : nativeTheme.shouldUseDarkColors ? 'dark' : 'light'));
+
+ipcMain.handle('sessions:list', (e) => (fromUi(e) ? listSavedSessions() : []));
+ipcMain.handle('sessions:save', (e, name) => (fromUi(e) ? saveOpenTabsAs(name) : { ok: false }));
+ipcMain.handle('sessions:rename', (e, id, name) => (fromUi(e) ? renameSavedSession(id, name) : { ok: false }));
+ipcMain.handle('sessions:delete', (e, id) => (fromUi(e) ? deleteSavedSession(id) : { ok: false }));
+ipcMain.handle('sessions:open', (e, id) => (fromUi(e) ? openSavedSession(id) : { ok: false }));
+ipcMain.on('sessions:home', (e) => fromUi(e) && showWelcome());
+ipcMain.on('ui:overlay', (e, on) => {
+  if (!fromUi(e)) return;
+  setChromeOverlay(!!on);
+});
 
 ipcMain.on('find', (e, text, forward, findNext) => {
   if (!fromUi(e)) return;
@@ -453,7 +637,7 @@ function buildMenu() {
     {
       label: 'Tab',
       submenu: [
-        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
+        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => newTabOrFocus() },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => activeId && closeTab(activeId) },
         { label: 'Rename Session', accelerator: 'F2', click: () => activeId && requestRename(activeId) },
         {
@@ -465,6 +649,13 @@ function buildMenu() {
           },
         },
         { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
+        { type: 'separator' },
+        {
+          label: 'Save Open Tabs As…',
+          accelerator: 'CmdOrCtrl+Shift+S',
+          click: () => promptSaveSession(),
+        },
+        { label: 'Saved Sessions', click: () => showWelcome() },
         { type: 'separator' },
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => activeWebContents()?.reload() },
         { label: 'Back', accelerator: 'Alt+Left', click: () => activeWebContents()?.navigationHistory.goBack() },

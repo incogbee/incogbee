@@ -41,6 +41,8 @@
   [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; overflow: hidden; }
   body {
+    display: flex;
+    flex-direction: column;
     font: 12.5px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
     color: var(--ink);
     background: var(--chrome);
@@ -50,6 +52,7 @@
     font: inherit;
     color: inherit;
     border: 0;
+    padding: 0;
     background: none;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -62,6 +65,7 @@
 
   /* ---- tab strip ---- */
   #strip {
+    flex: none;
     height: 32px;
     display: flex;
     align-items: flex-end;
@@ -95,16 +99,38 @@
 
   .dot {
     flex: none;
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
     background: var(--tab);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+    transition: transform 80ms ease, box-shadow 120ms ease;
+  }
+  .dot:hover {
+    transform: scale(1.25);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 0 2px color-mix(in srgb, var(--tab) 45%, transparent);
+  }
+  .dot:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
   .tab.loading .dot { animation: pulse 0.9s ease-in-out infinite alternate; }
+  #colorPicker {
+    position: fixed;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+    border: 0;
+    padding: 0;
+  }
   @keyframes pulse { to { opacity: 0.3; } }
   @media (prefers-reduced-motion: reduce) {
     .tab.loading .dot { animation: none; opacity: 0.5; }
-    .icon-btn, .nav { transition: none; }
+    .icon-btn, .nav, #welcome, .session-row { transition: none; animation: none; }
   }
 
   .fav { flex: none; width: 12px; height: 12px; object-fit: contain; }
@@ -136,17 +162,27 @@
     width: 20px;
     height: 20px;
     border-radius: 6px;
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
     color: var(--muted);
     transition: background 120ms ease, color 120ms ease, transform 80ms ease;
   }
   .close:hover, #new:hover { background: var(--hover); color: var(--ink); }
   .close:active, #new:active { background: var(--press); transform: scale(0.92); }
-  #new { margin: 0 0 4px 2px; background: var(--chip); box-shadow: var(--shadow); }
+  #new {
+    width: 22px;
+    height: 22px;
+    margin: 0 0 3px 2px;
+    background: var(--chip);
+    box-shadow: var(--shadow);
+  }
+  #new svg { width: 12px; height: 12px; }
 
   /* ---- toolbar ---- */
   #toolbar {
+    flex: none;
     height: 36px;
     display: flex;
     align-items: center;
@@ -172,8 +208,10 @@
     height: 28px;
     border-radius: 8px;
     color: var(--ink);
-    display: grid;
-    place-items: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
     background: transparent;
     transition: background 120ms ease, color 120ms ease, transform 80ms ease, opacity 120ms ease;
   }
@@ -228,6 +266,242 @@
   .sec.insecure .lock { display: none; }
 
   #findCount { flex: none; color: var(--muted); font-size: 11px; min-width: 48px; text-align: right; }
+
+  /* ---- welcome (blank tab) ---- */
+  #welcome {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    background:
+      radial-gradient(ellipse 80% 50% at 50% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+      linear-gradient(180deg, var(--chrome), var(--field) 42%, var(--bar));
+    animation: welcomeIn 280ms ease-out;
+  }
+  @keyframes welcomeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  .welcome-inner {
+    width: min(720px, 100%);
+    margin: 0 auto;
+    padding: 36px 28px 48px;
+  }
+  .welcome-brand {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 28px;
+  }
+  .welcome-mark {
+    width: 72px;
+    height: 72px;
+    flex: none;
+  }
+  .welcome-word {
+    margin: 0;
+    font: 750 34px/1.05 ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+  .welcome-tag {
+    margin: 8px 0 0;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--muted);
+    max-width: 34em;
+  }
+  .welcome-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 12px;
+  }
+  .welcome-head h2 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .welcome-hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #sessionList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .session-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--field) 88%, var(--bar));
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+  }
+  .session-row:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    background: var(--field);
+    transform: translateY(-1px);
+  }
+  .session-open {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .session-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .session-name {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .session-meta {
+    flex: none;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .session-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .session-chip {
+    max-width: 160px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--chip);
+    color: var(--muted);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-color, var(--line)) 55%, transparent);
+  }
+  .session-chip::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--chip-color, var(--muted));
+    vertical-align: 1px;
+  }
+  .session-actions {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px;
+    border-left: 1px solid var(--line);
+    background: color-mix(in srgb, var(--chip) 70%, transparent);
+  }
+  .session-actions .icon-btn {
+    width: 26px;
+    height: 26px;
+    color: var(--muted);
+  }
+  .session-actions .icon-btn:hover { color: var(--ink); }
+  .welcome-empty {
+    padding: 22px 18px;
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--chip) 55%, transparent);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .welcome-empty strong { color: var(--ink); font-weight: 650; }
+
+  /* ---- modal prompts ---- */
+  #modal {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: color-mix(in srgb, var(--bar) 55%, transparent);
+  }
+  .modal-card {
+    width: min(360px, 100%);
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--field);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  }
+  .modal-card h3 {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .modal-card p {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .modal-card input {
+    width: 100%;
+    height: 32px;
+    margin-bottom: 12px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bar);
+    color: var(--ink);
+    font: inherit;
+    user-select: text;
+  }
+  .modal-card input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .modal-btn {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-weight: 600;
+  }
+  .modal-btn.ghost:hover { background: var(--hover); }
+  .modal-btn.primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .modal-btn.primary:hover { filter: brightness(1.06); }
+  .modal-error {
+    margin: -4px 0 10px;
+    color: #ef6a55;
+    font-size: 12px;
+  }
 </style>
 </head>
 <body>
@@ -314,6 +588,57 @@
       </button>
     </div>
   </div>
+
+  <section id="welcome" hidden aria-label="Welcome">
+    <div class="welcome-inner">
+      <div class="welcome-brand">
+        <svg class="welcome-mark" viewBox="0 0 400 400" role="img" aria-label="IncogBee">
+          <g fill="#d7f3f6" stroke="#14171b" stroke-opacity="0.18" stroke-width="3">
+            <ellipse cx="170" cy="40" rx="15" ry="27" transform="rotate(-30 170 40)"/>
+            <ellipse cx="230" cy="40" rx="15" ry="27" transform="rotate(30 230 40)"/>
+          </g>
+          <g stroke-width="10" stroke-linejoin="round">
+            <polygon points="200,35 251.96,65 251.96,125 200,155 148.04,125 148.04,65" fill="#e0a010" stroke="#e0a010"/>
+            <g fill="#14171b">
+              <rect x="160" y="78" width="80" height="15"/>
+              <rect x="160" y="108" width="80" height="15"/>
+            </g>
+            <polygon points="139.4,140 191.36,170 191.36,230 139.4,260 87.44,230 87.44,170" fill="#8b5cf6" stroke="#8b5cf6"/>
+            <polygon points="260.6,140 312.56,170 312.56,230 260.6,260 208.64,230 208.64,170" fill="#ef6a55" stroke="#ef6a55"/>
+            <polygon points="200,245 251.96,275 251.96,335 200,365 148.04,335 148.04,275" fill="#1aa7b8" stroke="#1aa7b8"/>
+          </g>
+        </svg>
+        <div>
+          <h1 class="welcome-word">incogbee</h1>
+          <p class="welcome-tag">Pick up a saved session or start fresh in the address bar. Every tab stays its own isolated cell.</p>
+        </div>
+      </div>
+
+      <div class="welcome-head">
+        <h2>Saved sessions</h2>
+        <p class="welcome-hint">Open · rename · delete</p>
+      </div>
+      <div id="sessionList" role="list"></div>
+      <div id="sessionEmpty" class="welcome-empty" hidden>
+        No saved sessions yet. Open a few sites, then choose
+        <strong>Save open tabs as…</strong> from the menu.
+      </div>
+    </div>
+  </section>
+
+  <div id="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h3 id="modalTitle">Save open tabs</h3>
+      <p id="modalCopy">Give this group of tabs a name.</p>
+      <input id="modalInput" type="text" maxlength="48" spellcheck="false" autocomplete="off" aria-label="Session name">
+      <p id="modalError" class="modal-error" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn ghost" id="modalCancel">Cancel</button>
+        <button type="button" class="modal-btn primary" id="modalConfirm">Save</button>
+      </div>
+    </div>
+  </div>
+
   <script src="renderer.js"></script>
 </body>
 </html>
