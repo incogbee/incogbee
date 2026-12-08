@@ -4,7 +4,7 @@ A tiny desktop browser where **every tab is its own colour-coded, isolated, in-m
 
 Cookies, localStorage, cache, and service workers do not cross tabs. Close a tab and that session is wiped.
 
-![IncogBee mark](assets/mark.svg)
+<img src="assets/mark.svg" alt="IncogBee mark" width="96" height="96">
 
 ## Download
 
