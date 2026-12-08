@@ -17,7 +17,8 @@ Prebuilt apps are published from GitHub Actions:
 | Windows | `IncogBee-*-portable.exe` | No install, no admin — download and run |
 | Windows | `IncogBee-*-setup.exe` | Per-user installer (`%LOCALAPPDATA%`), no UAC by default |
 | Linux | `.AppImage`, `.deb` | AppImage needs execute bit; deb for Debian/Ubuntu |
-| macOS | `.dmg`, `.zip` | Unsigned builds may need Gatekeeper override |
+| macOS | `IncogBee-*-arm64.dmg` / `.zip` | Apple Silicon |
+| macOS | `IncogBee-*-x64.dmg` / `.zip` | Intel Macs — unsigned builds may need Gatekeeper override |
 
 Windows builds run as a normal user (`asInvoker`). Machine-wide install is optional in the setup wizard and is the only path that may prompt for elevation.
 
@@ -44,7 +45,7 @@ Requires Node 20+ and Electron’s usual system libraries (on Fedora/WSL: NSS, G
 ```bash
 npm run dist:linux   # AppImage + deb
 npm run dist:win     # portable + setup (cross-build from Linux needs extra tooling; CI builds on windows-latest)
-npm run dist:mac     # dmg + zip (macOS runners)
+npm run dist:mac     # dmg + zip for Intel (x64) and Apple Silicon (arm64)
 ```
 
 Outputs land in `dist/`.

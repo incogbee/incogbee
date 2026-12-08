@@ -25,7 +25,8 @@ jobs:
             args: --win
           - name: macOS
             os: macos-latest
-            args: --mac
+            # Builds both Intel (x64) and Apple Silicon (arm64) on the arm64 runner.
+            args: --mac --x64 --arm64
 
     steps:
       - name: Checkout

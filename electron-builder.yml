@@ -56,9 +56,17 @@ portable:
 mac:
   icon: build/icon.png
   category: public.app-category.productivity
+  # Apple Silicon + Intel — built on macos-latest (arm64) with x64 cross-compile.
   target:
-    - dmg
-    - zip
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+  artifactName: ${productName}-${version}-${arch}.${ext}
   hardenedRuntime: false
   gatekeeperAssess: false
 
