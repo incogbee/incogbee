@@ -18,6 +18,7 @@ asar: true
 linux:
   category: Network
   icon: build/icon.png
+  maintainer: IncogBee <hello@incogbee.com>
   target:
     - AppImage
     - deb

@@ -1,9 +1,9 @@
 {
   "name": "incogbee",
   "productName": "IncogBee",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A tiny browser where every tab is its own colour-coded, isolated, in-memory session",
-  "author": "IncogBee",
+  "author": "IncogBee <hello@incogbee.com>",
   "license": "MIT",
   "homepage": "https://github.com/incogbee/incogbee-app",
   "repository": {
