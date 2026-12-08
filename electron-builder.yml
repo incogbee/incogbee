@@ -64,5 +64,5 @@ mac:
 publish:
   provider: github
   owner: incogbee
-  repo: incogbee
+  repo: incogbee-app
   releaseType: draft
