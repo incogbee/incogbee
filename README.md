@@ -4,7 +4,7 @@ A tiny desktop browser where **every tab is its own colour-coded, isolated, in-m
 
 Cookies, localStorage, cache, and service workers do not cross tabs. Close a tab and that session is wiped.
 
-IncogBee **isolates sessions**; it does **not** anonymize you. Tabs still share your IP address and a similar browser fingerprint. Pair it with a VPN or proxy when you need network-level privacy.
+IncogBee **isolates sessions**; it does **not** anonymize you by default. Tabs share a similar browser fingerprint, and they share your IP unless you set a **per-session proxy**. Pair with a VPN when you want a system-wide network identity.
 
 <img src="assets/mark.svg" alt="IncogBee mark" width="96" height="96">
 
@@ -26,8 +26,15 @@ Windows builds run as a normal user (`asInvoker`). Machine-wide install is optio
 
 ## Features
 
-- Isolated in-memory session per tab
-- Colour-coded sessions (rename, recolour, duplicate)
+- Isolated in-memory session per tab (Ctrl/Cmd+T); optional shared session tabs (Ctrl/Cmd+Shift+N)
+- Colour-coded sessions (rename, recolour, duplicate, drag to reorder)
+- Per-tab permission prompts (camera, mic, location, notifications) — Allow / Block for that session
+- Downloads panel with progress, cancel, and show-in-folder
+- Reopen closed tab (Ctrl/Cmd+Shift+T) — restores URL/name/colour only, not logins
+- Session presets (saved groups with colour + start pages; JSON import/export) and bookmarks (HTML import/export)
+- Opt-in “Keep this session” so a login can survive restart (off by default, marked on the tab)
+- Per-session HTTP/SOCKS5 proxy
+- Panic wipe (Ctrl/Cmd+Shift+Escape) and optional idle auto-close
 - Find in page, zoom, keyboard shortcuts
 - Dark theme by default, with a light/dark toggle
 - Cookie-safe favicon loading (fetched without credentials)

@@ -5,8 +5,6 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data:">
 <title>IncogBee</title>
 <style>
-  /* Dark is the default. Light kicks in via prefers-color-scheme when
-     nativeTheme.themeSource is set to "light". */
   :root {
     --accent: #3d7be8;
     --bar: #1a1e24;
@@ -57,13 +55,12 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
-  button:focus-visible, input:focus-visible {
+  button:focus-visible, input:focus-visible, select:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   svg { display: block; pointer-events: none; }
 
-  /* ---- tab strip ---- */
   #strip {
     flex: none;
     height: 32px;
@@ -78,16 +75,16 @@
     --tab: #6b7a8c;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     height: 28px;
     width: 200px;
     min-width: 56px;
     flex: 0 1 200px;
     padding: 0 4px 0 8px;
     border-radius: 8px 8px 0 0;
-    cursor: default;
+    cursor: grab;
     color: var(--muted);
-    transition: background 120ms ease, color 120ms ease;
+    transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
     box-shadow: inset 0 2px 0 color-mix(in srgb, var(--tab) 45%, transparent);
   }
   .tab:hover { background: var(--hover); }
@@ -95,6 +92,53 @@
     background: color-mix(in srgb, var(--accent) 10%, var(--field));
     color: var(--ink);
     box-shadow: inset 0 2px 0 var(--tab);
+  }
+  .tab.dragging {
+    opacity: 0.35;
+    cursor: grabbing;
+    z-index: 2;
+  }
+  #tabInsert {
+    flex: none;
+    width: 3px;
+    height: 22px;
+    margin: 0 1px 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+    pointer-events: none;
+  }
+
+  /* Shared-session group: tabs that share cookies look like one linked strip */
+  .tab.shared {
+    background: color-mix(in srgb, var(--tab) 14%, transparent);
+    box-shadow:
+      inset 0 2px 0 var(--tab),
+      inset 0 0 0 1px color-mix(in srgb, var(--tab) 35%, transparent);
+  }
+  .tab.shared:hover,
+  .tab.shared.peer-hover {
+    background: color-mix(in srgb, var(--tab) 24%, var(--hover));
+  }
+  .tab.shared.active {
+    background: color-mix(in srgb, var(--tab) 22%, var(--field));
+    color: var(--ink);
+  }
+  .tab.shared-first {
+    border-radius: 8px 2px 0 0;
+    margin-right: 0;
+  }
+  .tab.shared-mid {
+    border-radius: 2px 2px 0 0;
+    margin-left: -1px;
+    margin-right: 0;
+  }
+  .tab.shared-last {
+    border-radius: 2px 8px 0 0;
+    margin-left: -1px;
+  }
+  .tab.shared-alone {
+    border-radius: 8px 8px 0 0;
   }
 
   .dot {
@@ -113,10 +157,6 @@
     transform: scale(1.25);
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22), 0 0 0 2px color-mix(in srgb, var(--tab) 45%, transparent);
   }
-  .dot:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
   .tab.loading .dot { animation: pulse 0.9s ease-in-out infinite alternate; }
   #colorPicker {
     position: fixed;
@@ -130,10 +170,38 @@
   @keyframes pulse { to { opacity: 0.3; } }
   @media (prefers-reduced-motion: reduce) {
     .tab.loading .dot { animation: none; opacity: 0.5; }
-    .icon-btn, .nav, #welcome, .session-row { transition: none; animation: none; }
+    .icon-btn, .nav, #welcome, .session-row, #toast { transition: none; animation: none; }
   }
 
   .fav { flex: none; width: 12px; height: 12px; object-fit: contain; }
+  .markers {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--muted);
+  }
+  .markers svg { width: 10px; height: 10px; }
+  .session-badge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 16px;
+    padding: 0 5px 0 4px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--tab) 28%, var(--chip));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tab) 45%, transparent);
+  }
+  .session-badge svg { width: 9px; height: 9px; }
+  .marker-kept, .marker-proxy {
+    display: inline-flex;
+    opacity: 0.85;
+  }
   .label {
     flex: 1;
     min-width: 0;
@@ -180,7 +248,6 @@
   }
   #new svg { width: 12px; height: 12px; }
 
-  /* ---- toolbar ---- */
   #toolbar {
     flex: none;
     height: 36px;
@@ -219,12 +286,14 @@
   .icon-btn:active:not(:disabled) { background: var(--press); transform: scale(0.94); }
   .icon-btn:disabled { color: var(--muted); opacity: 0.4; cursor: default; }
   .icon-btn.small { width: 22px; height: 22px; border-radius: 6px; }
+  .icon-btn.active-mark { color: var(--accent); }
 
   .toolbar-actions {
     display: flex;
     align-items: center;
     gap: 2px;
     margin-left: 2px;
+    position: relative;
   }
 
   .field {
@@ -267,7 +336,103 @@
 
   #findCount { flex: none; color: var(--muted); font-size: 11px; min-width: 48px; text-align: right; }
 
-  /* ---- welcome (blank tab) ---- */
+  /* permission bar */
+  #permBar {
+    flex: none;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    background: color-mix(in srgb, var(--accent) 18%, var(--field));
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+  }
+  #permBar .perm-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  #permBar .perm-text strong { font-weight: 650; }
+  #permBar .perm-origin { color: var(--muted); }
+
+  /* downloads panel */
+  #downloadsPanel {
+    position: absolute;
+    top: 34px;
+    right: 0;
+    width: min(340px, calc(100vw - 24px));
+    max-height: 320px;
+    overflow: auto;
+    z-index: 15;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--field);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    padding: 8px;
+  }
+  .dl-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 4px 8px;
+    font-weight: 650;
+    font-size: 12px;
+  }
+  .dl-empty {
+    padding: 16px 8px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 12px;
+  }
+  .dl-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 8px;
+    padding: 8px;
+    border-radius: 8px;
+  }
+  .dl-row:hover { background: var(--hover); }
+  .dl-name {
+    font-size: 12px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dl-meta { font-size: 11px; color: var(--muted); }
+  .dl-bar {
+    grid-column: 1 / -1;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--chip);
+    overflow: hidden;
+  }
+  .dl-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .dl-actions { display: flex; gap: 2px; align-items: start; }
+
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 30;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--field);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+
   #welcome {
     flex: 1;
     min-height: 0;
@@ -294,11 +459,7 @@
     gap: 18px;
     margin-bottom: 28px;
   }
-  .welcome-mark {
-    width: 72px;
-    height: 72px;
-    flex: none;
-  }
+  .welcome-mark { width: 72px; height: 72px; flex: none; }
   .welcome-word {
     margin: 0;
     font: 750 34px/1.05 ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, sans-serif;
@@ -327,17 +488,14 @@
     text-transform: uppercase;
     color: var(--muted);
   }
-  .welcome-hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  #sessionList {
+  .welcome-hint { margin: 0; font-size: 12px; color: var(--muted); }
+  .welcome-section { margin-top: 28px; }
+  #sessionList, #bookmarkList {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
-  .session-row {
+  .session-row, .bookmark-row {
     display: flex;
     align-items: stretch;
     gap: 0;
@@ -348,12 +506,12 @@
     overflow: hidden;
     transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
   }
-  .session-row:hover {
+  .session-row:hover, .bookmark-row:hover {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
     background: var(--field);
     transform: translateY(-1px);
   }
-  .session-open {
+  .session-open, .bookmark-open {
     flex: 1;
     min-width: 0;
     text-align: left;
@@ -362,13 +520,13 @@
     flex-direction: column;
     gap: 8px;
   }
-  .session-top {
+  .session-top, .bookmark-top {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
   }
-  .session-name {
+  .session-name, .bookmark-name {
     font-size: 14px;
     font-weight: 650;
     color: var(--ink);
@@ -376,16 +534,25 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .session-meta {
+  .session-meta, .bookmark-url {
     flex: none;
     font-size: 11.5px;
     color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 50%;
   }
-  .session-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
+  .session-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+    margin-right: 8px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15);
   }
+  .session-name-wrap { display: flex; align-items: center; min-width: 0; }
+  .session-chips { display: flex; flex-wrap: wrap; gap: 5px; }
   .session-chip {
     max-width: 160px;
     padding: 3px 8px;
@@ -408,7 +575,7 @@
     background: var(--chip-color, var(--muted));
     vertical-align: 1px;
   }
-  .session-actions {
+  .session-actions, .bookmark-actions {
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -417,12 +584,12 @@
     border-left: 1px solid var(--line);
     background: color-mix(in srgb, var(--chip) 70%, transparent);
   }
-  .session-actions .icon-btn {
+  .session-actions .icon-btn, .bookmark-actions .icon-btn {
     width: 26px;
     height: 26px;
     color: var(--muted);
   }
-  .session-actions .icon-btn:hover { color: var(--ink); }
+  .session-actions .icon-btn:hover, .bookmark-actions .icon-btn:hover { color: var(--ink); }
   .welcome-empty {
     padding: 22px 18px;
     border: 1px dashed var(--line);
@@ -433,8 +600,8 @@
     line-height: 1.5;
   }
   .welcome-empty strong { color: var(--ink); font-weight: 650; }
+  .bookmark-tools { display: flex; gap: 6px; }
 
-  /* ---- modal prompts ---- */
   #modal {
     position: fixed;
     inset: 0;
@@ -445,7 +612,7 @@
     background: color-mix(in srgb, var(--bar) 55%, transparent);
   }
   .modal-card {
-    width: min(360px, 100%);
+    width: min(380px, 100%);
     padding: 16px;
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -463,10 +630,10 @@
     font-size: 12px;
     line-height: 1.4;
   }
-  .modal-card input {
+  .modal-card input, .modal-card select {
     width: 100%;
     height: 32px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     padding: 0 10px;
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -475,11 +642,25 @@
     font: inherit;
     user-select: text;
   }
-  .modal-card input:focus {
+  .modal-card input:focus, .modal-card select:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
   }
+  .modal-row {
+    display: grid;
+    grid-template-columns: 1fr 90px;
+    gap: 8px;
+  }
+  .modal-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .modal-check input { width: auto; height: auto; margin: 0; }
   .modal-actions {
     display: flex;
     justify-content: flex-end;
@@ -496,7 +677,11 @@
     background: var(--accent);
     color: #fff;
   }
-  .modal-btn.primary:hover { filter: brightness(1.06); }
+  .modal-btn.danger {
+    background: #ef6a55;
+    color: #fff;
+  }
+  .modal-btn.primary:hover, .modal-btn.danger:hover { filter: brightness(1.06); }
   .modal-error {
     margin: -4px 0 10px;
     color: #ef6a55;
@@ -571,6 +756,31 @@
     </div>
 
     <div class="toolbar-actions">
+      <button class="icon-btn" id="bookmarkBtn" aria-label="Bookmark this page" title="Bookmark this page">
+        <svg class="ico-star" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M8 2.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 10.5 4.8 12.1l.6-3.6L2.8 6l3.6-.5L8 2.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+        </svg>
+        <svg class="ico-star-filled" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" hidden>
+          <path d="M8 2.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 10.5 4.8 12.1l.6-3.6L2.8 6l3.6-.5L8 2.2z" fill="currentColor"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="downloadsBtn" aria-label="Downloads" title="Downloads" aria-expanded="false">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M8 2.5v7M5 7l3 3 3-3M3.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div id="downloadsPanel" hidden>
+        <div class="dl-head">
+          <span>Downloads</span>
+          <button type="button" class="icon-btn small" id="dlClear" title="Clear finished" aria-label="Clear finished">
+            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <div id="dlList"></div>
+        <div id="dlEmpty" class="dl-empty">No downloads yet</div>
+      </div>
       <button class="icon-btn" id="theme" aria-label="Toggle theme" title="Toggle theme">
         <svg class="ico-moon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
           <path d="M13.2 9.4A5.6 5.6 0 0 1 6.6 2.8 5.8 5.8 0 1 0 13.2 9.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
@@ -587,6 +797,15 @@
         </svg>
       </button>
     </div>
+  </div>
+
+  <div id="permBar" hidden>
+    <div class="perm-text">
+      <strong id="permLabel">Permission</strong>
+      <span class="perm-origin" id="permOrigin"></span>
+    </div>
+    <button type="button" class="modal-btn ghost" id="permBlock">Block</button>
+    <button type="button" class="modal-btn primary" id="permAllow">Allow</button>
   </div>
 
   <section id="welcome" hidden aria-label="Welcome">
@@ -610,18 +829,35 @@
         </svg>
         <div>
           <h1 class="welcome-word">IncogBee</h1>
-          <p class="welcome-tag">Pick up a saved session or start fresh in the address bar. Every tab stays its own isolated cell.</p>
+          <p class="welcome-tag">Pick up a saved session or start fresh in the address bar. Every tab stays its own isolated cell — unless you choose to share or keep one.</p>
         </div>
       </div>
 
       <div class="welcome-head">
         <h2>Saved sessions</h2>
-        <p class="welcome-hint">Open · rename · delete</p>
+        <div class="bookmark-tools">
+          <button type="button" class="modal-btn ghost" id="sessionImport">Import</button>
+          <button type="button" class="modal-btn ghost" id="sessionExport">Export</button>
+        </div>
       </div>
       <div id="sessionList" role="list"></div>
       <div id="sessionEmpty" class="welcome-empty" hidden>
         No saved sessions yet. Open a few sites, then choose
         <strong>Save open tabs as…</strong> from the menu.
+      </div>
+
+      <div class="welcome-section">
+        <div class="welcome-head">
+          <h2>Bookmarks</h2>
+          <div class="bookmark-tools">
+            <button type="button" class="modal-btn ghost" id="bmImport">Import</button>
+            <button type="button" class="modal-btn ghost" id="bmExport">Export</button>
+          </div>
+        </div>
+        <div id="bookmarkList" role="list"></div>
+        <div id="bookmarkEmpty" class="welcome-empty" hidden>
+          No bookmarks yet. Use the star in the toolbar, or import a Netscape/Chrome HTML export.
+        </div>
       </div>
     </div>
   </section>
@@ -630,7 +866,9 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <h3 id="modalTitle">Save open tabs</h3>
       <p id="modalCopy">Give this group of tabs a name.</p>
-      <input id="modalInput" type="text" maxlength="48" spellcheck="false" autocomplete="off" aria-label="Session name">
+      <div id="modalFields">
+        <input id="modalInput" type="text" maxlength="48" spellcheck="false" autocomplete="off" aria-label="Session name">
+      </div>
       <p id="modalError" class="modal-error" hidden></p>
       <div class="modal-actions">
         <button type="button" class="modal-btn ghost" id="modalCancel">Cancel</button>
@@ -638,6 +876,8 @@
       </div>
     </div>
   </div>
+
+  <div id="toast" hidden></div>
 
   <script src="renderer.js"></script>
 </body>

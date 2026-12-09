@@ -12,28 +12,123 @@ const findCount = $('findCount');
 const welcomeEl = $('welcome');
 const sessionListEl = $('sessionList');
 const sessionEmptyEl = $('sessionEmpty');
+const bookmarkListEl = $('bookmarkList');
+const bookmarkEmptyEl = $('bookmarkEmpty');
 const modalEl = $('modal');
 const modalTitle = $('modalTitle');
 const modalCopy = $('modalCopy');
+const modalFields = $('modalFields');
 const modalInput = $('modalInput');
 const modalError = $('modalError');
 const modalCancel = $('modalCancel');
 const modalConfirm = $('modalConfirm');
+const permBar = $('permBar');
+const permLabel = $('permLabel');
+const permOrigin = $('permOrigin');
+const downloadsPanel = $('downloadsPanel');
+const downloadsBtn = $('downloadsBtn');
+const dlList = $('dlList');
+const dlEmpty = $('dlEmpty');
+const bookmarkBtn = $('bookmarkBtn');
+const toastEl = $('toast');
 
-let state = { tabs: [], activeId: null };
-let renaming = null; // tab id while its name is being edited
+let state = { tabs: [], activeId: null, downloads: [], canReopen: false };
+let renaming = null;
 let findOpen = false;
 let savedSessions = [];
+let bookmarks = [];
 let welcomeVisible = false;
-let modalMode = null; // 'save' | 'rename'
+let modalMode = null;
 let modalTargetId = null;
+let modalProxyTabId = null;
+let pendingPerm = null;
+let downloadsOpen = false;
+let toastTimer = null;
+// Pointer-based tab reorder (HTML5 DnD is flaky inside Electron chrome views).
+let tabDrag = null; // { id, startX, started, insertIndex, pointerId }
+const tabInsert = document.createElement('div');
+tabInsert.id = 'tabInsert';
+tabInsert.hidden = true;
 
-const parts = new Map(); // tab id -> { el, dot, fav, label, name, title }
-const icons = new Map(); // tab id -> favicon data URL
+const parts = new Map();
+const icons = new Map();
 
-// ---------- tabs ----------
-// Elements are created once per tab and updated in place, so clicks and
-// double-clicks are never interrupted by a re-render.
+const PIN_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M5.5 6.5L8 9l2.5-2.5M4 13.5h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const LINK_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M5 8H4a2.5 2.5 0 1 1 0-5h3a2.5 2.5 0 0 1 1.8.7M11 8h1a2.5 2.5 0 1 0 0-5H9a2.5 2.5 0 0 0-1.8.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+const PROXY_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="8" r="1.5" fill="currentColor"/><circle cx="12" cy="8" r="1.5" fill="currentColor"/><path d="M5.5 8h5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+
+function highlightSessionPeers(sessionKey, on) {
+  for (const t of state.tabs) {
+    const p = parts.get(t.id);
+    if (!p) continue;
+    p.el.classList.toggle('peer-hover', !!(on && t.sessionKey === sessionKey && t.shared));
+  }
+}
+
+function insertIndexAt(clientX) {
+  // Final index in the full tab list after the dragged tab is moved.
+  const tabs = state.tabs;
+  if (!tabs.length) return 0;
+  for (let i = 0; i < tabs.length; i++) {
+    if (tabs[i].id === tabDrag?.id) continue;
+    const el = parts.get(tabs[i].id)?.el;
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    if (clientX < rect.left + rect.width / 2) return i;
+  }
+  return tabs.length;
+}
+
+function placeInsertMarker(index) {
+  tabInsert.hidden = false;
+  const tabs = state.tabs;
+  // Insert marker before the tab currently at `index`, skipping the dragged tab's own node.
+  for (let i = index; i < tabs.length; i++) {
+    if (tabs[i].id === tabDrag?.id) continue;
+    const el = parts.get(tabs[i].id)?.el;
+    if (el) {
+      tabsEl.insertBefore(tabInsert, el);
+      return;
+    }
+  }
+  const last = [...tabs].reverse().find((t) => t.id !== tabDrag?.id);
+  const lastEl = last ? parts.get(last.id)?.el : null;
+  if (lastEl) lastEl.after(tabInsert);
+  else tabsEl.append(tabInsert);
+}
+
+function showInsertAt(clientX) {
+  if (!tabDrag) return;
+  tabDrag.insertIndex = insertIndexAt(clientX);
+  placeInsertMarker(tabDrag.insertIndex);
+}
+
+function endTabDrag(commit) {
+  if (!tabDrag) return;
+  const { id, started, insertIndex, pointerId } = tabDrag;
+  const el = parts.get(id)?.el;
+  if (el) {
+    el.classList.remove('dragging');
+    try {
+      el.releasePointerCapture(pointerId);
+    } catch {
+      /* already released */
+    }
+  }
+  tabInsert.hidden = true;
+  tabInsert.remove();
+  const from = state.tabs.findIndex((t) => t.id === id);
+  tabDrag = null;
+  document.body.style.cursor = '';
+  if (started && commit && insertIndex != null && insertIndex !== from) {
+    window.browser.reorderTabTo(id, insertIndex);
+  } else if (!started && commit) {
+    window.browser.activate(id);
+  }
+}
 
 function makeTab(id) {
   const el = document.createElement('div');
@@ -45,7 +140,7 @@ function makeTab(id) {
   dot.className = 'dot';
   dot.title = 'Change colour';
   dot.setAttribute('aria-label', 'Change session colour');
-  dot.addEventListener('mousedown', (e) => e.stopPropagation());
+  dot.addEventListener('pointerdown', (e) => e.stopPropagation());
   dot.addEventListener('click', (e) => {
     e.stopPropagation();
     openColorPicker(id);
@@ -55,6 +150,10 @@ function makeTab(id) {
   fav.className = 'fav';
   fav.alt = '';
   fav.hidden = true;
+  fav.draggable = false;
+
+  const markers = document.createElement('span');
+  markers.className = 'markers';
 
   const label = document.createElement('span');
   label.className = 'label';
@@ -67,33 +166,64 @@ function makeTab(id) {
   const close = document.createElement('button');
   close.className = 'close';
   close.setAttribute('aria-label', 'Close tab');
+  close.addEventListener('pointerdown', (e) => e.stopPropagation());
   close.innerHTML =
     '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  close.addEventListener('mousedown', (e) => e.stopPropagation());
   close.addEventListener('click', (e) => {
     e.stopPropagation();
     window.browser.closeTab(id);
   });
 
-  el.addEventListener('mousedown', (e) => {
-    if (e.button === 0) window.browser.activate(id);
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button') || renaming !== null) return;
+    tabDrag = { id, startX: e.clientX, started: false, insertIndex: null, pointerId: e.pointerId };
+    el.setPointerCapture(e.pointerId);
   });
-  el.addEventListener('dblclick', () => startRename(id));
+  el.addEventListener('pointermove', (e) => {
+    if (!tabDrag || tabDrag.id !== id || e.pointerId !== tabDrag.pointerId) return;
+    if (!tabDrag.started) {
+      if (Math.abs(e.clientX - tabDrag.startX) < 6) return;
+      tabDrag.started = true;
+      el.classList.add('dragging');
+      document.body.style.cursor = 'grabbing';
+      if (state.activeId !== id) window.browser.activate(id);
+    }
+    showInsertAt(e.clientX);
+  });
+  el.addEventListener('pointerup', (e) => {
+    if (!tabDrag || tabDrag.id !== id || e.pointerId !== tabDrag.pointerId) return;
+    endTabDrag(true);
+  });
+  el.addEventListener('pointercancel', (e) => {
+    if (!tabDrag || tabDrag.id !== id || e.pointerId !== tabDrag.pointerId) return;
+    endTabDrag(false);
+  });
+
+  el.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    startRename(id);
+  });
   el.addEventListener('auxclick', (e) => {
-    if (e.button === 1) window.browser.closeTab(id); // middle-click closes
+    if (e.button === 1) window.browser.closeTab(id);
   });
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     window.browser.tabMenu(id);
   });
+  el.addEventListener('mouseenter', () => {
+    if (tabDrag?.started) return;
+    const t = state.tabs.find((x) => x.id === id);
+    if (t?.shared) highlightSessionPeers(t.sessionKey, true);
+  });
+  el.addEventListener('mouseleave', () => {
+    if (!tabDrag?.started) highlightSessionPeers(null, false);
+  });
 
-  el.append(dot, fav, label, close);
-  const p = { el, dot, fav, label, name, title };
+  el.append(dot, fav, markers, label, close);
+  const p = { el, dot, fav, markers, label, name, title };
   parts.set(id, p);
   return p;
 }
-
-// ---------- colour picker ----------
 
 const colorPicker = document.createElement('input');
 colorPicker.id = 'colorPicker';
@@ -108,7 +238,6 @@ function openColorPicker(id, current) {
   if (!t && !current) return;
   colorPickId = id;
   colorPicker.value = normalizePickerColor(current || t.color);
-  // Defer so the click that opened us does not immediately dismiss the native picker.
   requestAnimationFrame(() => colorPicker.click());
 }
 
@@ -142,6 +271,50 @@ function applyIcon(id) {
   }
 }
 
+function sessionGroupCount(sessionKey) {
+  return state.tabs.filter((t) => t.sessionKey === sessionKey).length;
+}
+
+function renderMarkers(p, t) {
+  p.markers.replaceChildren();
+  if (t.shared) {
+    const count = sessionGroupCount(t.sessionKey);
+    const badge = document.createElement('span');
+    badge.className = 'session-badge';
+    badge.title = `Shared session · ${count} tabs share cookies & login`;
+    badge.innerHTML = `${LINK_SVG}<span>${count}</span>`;
+    p.markers.append(badge);
+  }
+  if (t.kept) {
+    const m = document.createElement('span');
+    m.className = 'marker-kept';
+    m.title = 'Kept on disk';
+    m.innerHTML = PIN_SVG;
+    p.markers.append(m);
+  }
+  if (t.hasProxy) {
+    const m = document.createElement('span');
+    m.className = 'marker-proxy';
+    m.title = 'Proxy enabled';
+    m.innerHTML = PROXY_SVG;
+    p.markers.append(m);
+  }
+  p.markers.hidden = p.markers.childElementCount === 0;
+}
+
+function sharedEdgeClass(tabs, index) {
+  const t = tabs[index];
+  if (!t?.shared) return '';
+  const prev = tabs[index - 1];
+  const next = tabs[index + 1];
+  const withPrev = prev && prev.sessionKey === t.sessionKey;
+  const withNext = next && next.sessionKey === t.sessionKey;
+  if (withPrev && withNext) return 'shared-mid';
+  if (!withPrev && withNext) return 'shared-first';
+  if (withPrev && !withNext) return 'shared-last';
+  return 'shared-alone';
+}
+
 function renderTabs() {
   const live = new Set(state.tabs.map((t) => t.id));
   for (const [id, p] of parts) {
@@ -157,19 +330,34 @@ function renderTabs() {
     const isActive = t.id === state.activeId;
     p.el.classList.toggle('active', isActive);
     p.el.classList.toggle('loading', t.loading);
+    p.el.classList.toggle('shared', !!t.shared);
+    p.el.classList.remove('shared-first', 'shared-mid', 'shared-last', 'shared-alone');
+    const edge = sharedEdgeClass(state.tabs, i);
+    if (edge) p.el.classList.add(edge);
     p.el.setAttribute('aria-selected', String(isActive));
+    p.el.dataset.sessionKey = t.sessionKey || '';
     p.el.style.setProperty('--tab', t.color);
 
-    // Page titles are untrusted, so only textContent is used here.
     const page = t.title || (t.url && t.url !== 'about:blank' ? t.url : 'New tab');
     p.name.textContent = t.name;
     p.name.hidden = !t.name;
     p.title.textContent = page;
-    p.el.title = t.name ? `${t.name}: ${page}` : page;
+    const bits = [];
+    if (t.shared) bits.push(`shared session (${sessionGroupCount(t.sessionKey)} tabs)`);
+    if (t.kept) bits.push('kept on disk');
+    if (t.hasProxy) bits.push('proxy');
+    p.el.title =
+      (t.name ? `${t.name}: ${page}` : page) +
+      (bits.length ? `\n${bits.join(' · ')}` : '') +
+      '\nDrag to reorder';
+    renderMarkers(p, t);
     applyIcon(t.id);
 
-    if (tabsEl.children[i] !== p.el) tabsEl.insertBefore(p.el, tabsEl.children[i] || null);
+    // Keep the insert marker out of the child index math while dragging.
+    const anchor = tabsEl.children[i] === tabInsert ? tabsEl.children[i + 1] : tabsEl.children[i];
+    if (anchor !== p.el) tabsEl.insertBefore(p.el, anchor || null);
   });
+  if (tabDrag?.started && tabDrag.insertIndex != null) placeInsertMarker(tabDrag.insertIndex);
 }
 
 function startRename(id) {
@@ -178,7 +366,7 @@ function startRename(id) {
   if (!p || !t || renaming !== null) return;
   renaming = id;
 
-  window.browser.focusUi(); // the page view may hold keyboard focus
+  window.browser.focusUi();
 
   const input = document.createElement('input');
   input.className = 'rename';
@@ -211,8 +399,6 @@ function startRename(id) {
   input.addEventListener('blur', () => finish(true));
 }
 
-// ---------- toolbar ----------
-
 function setSecurity(url) {
   if (url.startsWith('https:')) {
     sec.className = 'sec secure';
@@ -231,6 +417,78 @@ function hostLabel(url) {
     return new URL(url).hostname.replace(/^www\./, '') || url;
   } catch {
     return url;
+  }
+}
+
+function formatBytes(n) {
+  if (!n || n < 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderDownloads(list) {
+  const items = list || state.downloads || [];
+  dlList.replaceChildren();
+  dlEmpty.hidden = items.length > 0;
+  for (const d of items) {
+    const row = document.createElement('div');
+    row.className = 'dl-row';
+    const name = document.createElement('div');
+    name.className = 'dl-name';
+    name.textContent = d.filename;
+    name.title = d.path || d.filename;
+    const meta = document.createElement('div');
+    meta.className = 'dl-meta';
+    const pct = d.total > 0 ? Math.round((d.received / d.total) * 100) : 0;
+    if (d.state === 'progressing') {
+      meta.textContent = d.total > 0 ? `${pct}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}` : formatBytes(d.received);
+    } else if (d.state === 'completed') meta.textContent = 'Completed';
+    else if (d.state === 'cancelled') meta.textContent = 'Cancelled';
+    else meta.textContent = d.state || '';
+
+    const actions = document.createElement('div');
+    actions.className = 'dl-actions';
+    if (d.state === 'progressing') {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'icon-btn small';
+      cancel.title = 'Cancel';
+      cancel.setAttribute('aria-label', 'Cancel download');
+      cancel.innerHTML =
+        '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+      cancel.addEventListener('click', () => window.browser.cancelDownload(d.id));
+      actions.append(cancel);
+    } else if (d.state === 'completed') {
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.className = 'icon-btn small';
+      show.title = 'Show in folder';
+      show.setAttribute('aria-label', 'Show in folder');
+      show.innerHTML =
+        '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5h4l1 1.5h6v6.5h-11z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+      show.addEventListener('click', () => window.browser.showDownload(d.id));
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'icon-btn small';
+      open.title = 'Open';
+      open.setAttribute('aria-label', 'Open file');
+      open.innerHTML =
+        '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5h6.5V10M12.5 3.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      open.addEventListener('click', () => window.browser.openDownload(d.id));
+      actions.append(show, open);
+    }
+
+    row.append(name, actions, meta);
+    if (d.state === 'progressing' && d.total > 0) {
+      const bar = document.createElement('div');
+      bar.className = 'dl-bar';
+      const fill = document.createElement('span');
+      fill.style.width = `${pct}%`;
+      bar.append(fill);
+      row.append(bar);
+    }
+    dlList.append(row);
   }
 }
 
@@ -253,21 +511,27 @@ function renderSessions() {
 
     const top = document.createElement('div');
     top.className = 'session-top';
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'session-name-wrap';
+    const swatch = document.createElement('span');
+    swatch.className = 'session-swatch';
+    swatch.style.background = session.color || session.tabs?.[0]?.color || '#6b7a8c';
     const name = document.createElement('span');
     name.className = 'session-name';
     name.textContent = session.name || 'Saved session';
+    nameWrap.append(swatch, name);
     const meta = document.createElement('span');
     meta.className = 'session-meta';
     const count = (session.tabs || []).length;
     meta.textContent = count === 1 ? '1 tab' : `${count} tabs`;
-    top.append(name, meta);
+    top.append(nameWrap, meta);
 
     const chips = document.createElement('div');
     chips.className = 'session-chips';
     for (const tab of (session.tabs || []).slice(0, 5)) {
       const chip = document.createElement('span');
       chip.className = 'session-chip';
-      chip.style.setProperty('--chip-color', tab.color || '#6b7a8c');
+      chip.style.setProperty('--chip-color', tab.color || session.color || '#6b7a8c');
       chip.textContent = tab.name || hostLabel(tab.url);
       chip.title = tab.url || '';
       chips.append(chip);
@@ -316,54 +580,194 @@ function renderSessions() {
   }
 }
 
+function renderBookmarks() {
+  bookmarkListEl.replaceChildren();
+  const empty = bookmarks.length === 0;
+  bookmarkEmptyEl.hidden = !empty;
+  bookmarkListEl.hidden = empty;
+  if (empty) return;
+
+  for (const b of bookmarks) {
+    const row = document.createElement('div');
+    row.className = 'bookmark-row';
+    row.setAttribute('role', 'listitem');
+
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'bookmark-open';
+    const top = document.createElement('div');
+    top.className = 'bookmark-top';
+    const name = document.createElement('span');
+    name.className = 'bookmark-name';
+    name.textContent = b.title || b.url;
+    const url = document.createElement('span');
+    url.className = 'bookmark-url';
+    url.textContent = hostLabel(b.url);
+    top.append(name, url);
+    open.append(top);
+    open.addEventListener('click', () => window.browser.openBookmark(b.id));
+
+    const actions = document.createElement('div');
+    actions.className = 'bookmark-actions';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'icon-btn';
+    del.title = 'Remove';
+    del.setAttribute('aria-label', 'Remove bookmark');
+    del.innerHTML =
+      '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 5h8M6.5 5V3.5h3V5M5.5 5l.5 8h4l.5-8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    del.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await window.browser.removeBookmark(b.id);
+      await refreshBookmarks();
+      updateBookmarkButton();
+    });
+    actions.append(del);
+    row.append(open, actions);
+    bookmarkListEl.append(row);
+  }
+}
+
 async function refreshSessions() {
   savedSessions = await window.browser.listSessions();
   renderSessions();
+}
+
+async function refreshBookmarks() {
+  bookmarks = await window.browser.listBookmarks();
+  renderBookmarks();
+  updateBookmarkButton();
 }
 
 function showWelcome(show) {
   const turnedOn = show && !welcomeVisible;
   welcomeVisible = show;
   welcomeEl.hidden = !show;
-  if (turnedOn) refreshSessions();
+  if (turnedOn) {
+    refreshSessions();
+    refreshBookmarks();
+  }
+}
+
+function resetModalFields() {
+  modalFields.replaceChildren(modalInput);
+  modalInput.type = 'text';
+  modalInput.maxLength = 48;
+  modalInput.hidden = false;
 }
 
 function openModal(mode, session) {
   modalMode = mode;
   modalTargetId = session ? session.id : null;
+  modalProxyTabId = null;
   modalError.hidden = true;
   modalError.textContent = '';
-  if (mode === 'save') {
-    modalTitle.textContent = 'Save open tabs';
-    modalCopy.textContent = 'Give this group of tabs a name.';
+  resetModalFields();
+  modalConfirm.className = 'modal-btn primary';
+  modalConfirm.hidden = false;
+
+  if (mode === 'save' || mode === 'save-current') {
+    modalTitle.textContent = mode === 'save-current' ? 'Save this tab' : 'Save open tabs';
+    modalCopy.textContent =
+      mode === 'save-current'
+        ? 'Name this preset. It opens as a fresh isolated session.'
+        : 'Give this group of tabs a name.';
     modalConfirm.textContent = 'Save';
     modalInput.value = '';
-    modalInput.placeholder = 'e.g. QA checkout';
-  } else {
+    modalInput.placeholder = mode === 'save-current' ? 'e.g. Work mail' : 'e.g. QA checkout';
+  } else if (mode === 'rename') {
     modalTitle.textContent = 'Rename saved session';
     modalCopy.textContent = 'Update the name for this saved group.';
     modalConfirm.textContent = 'Rename';
     modalInput.value = session?.name || '';
     modalInput.placeholder = 'Session name';
+  } else if (mode === 'proxy') {
+    setupProxyModal(session);
+  } else if (mode === 'panic') {
+    setupPanicModal();
   }
-  // Chrome is only 68px while browsing — expand it so the dialog fits.
+
   window.browser.setOverlay(true);
   modalEl.hidden = false;
-  modalInput.focus();
-  modalInput.select();
+  if (mode !== 'panic' && mode !== 'proxy') {
+    modalInput.focus();
+    modalInput.select();
+  }
+}
+
+function setupProxyModal(data) {
+  modalProxyTabId = data.tabId;
+  modalTitle.textContent = 'Session proxy';
+  modalCopy.textContent = 'Route this session through a different proxy. Other sessions stay on the default network.';
+  modalConfirm.textContent = 'Apply';
+  modalInput.hidden = true;
+
+  const mode = document.createElement('select');
+  mode.id = 'proxyMode';
+  mode.innerHTML =
+    '<option value="direct">No proxy</option><option value="http">HTTP</option><option value="socks5">SOCKS5</option>';
+  mode.value = data.proxy?.mode || 'direct';
+
+  const row = document.createElement('div');
+  row.className = 'modal-row';
+  const host = document.createElement('input');
+  host.id = 'proxyHost';
+  host.placeholder = 'Host';
+  host.value = data.proxy?.host || '';
+  const port = document.createElement('input');
+  port.id = 'proxyPort';
+  port.placeholder = 'Port';
+  port.value = data.proxy?.port || '';
+  row.append(host, port);
+
+  const user = document.createElement('input');
+  user.id = 'proxyUser';
+  user.placeholder = 'Username (optional)';
+  user.value = data.proxy?.username || '';
+  const pass = document.createElement('input');
+  pass.id = 'proxyPass';
+  pass.type = 'password';
+  pass.placeholder = 'Password (optional)';
+  pass.value = data.proxy?.password || '';
+
+  modalFields.replaceChildren(mode, row, user, pass);
+  mode.focus();
+}
+
+function setupPanicModal() {
+  modalTitle.textContent = 'Close everything now';
+  modalCopy.textContent =
+    'Wipe all open sessions and clear the reopen stack. This cannot be undone.';
+  modalConfirm.textContent = 'Wipe now';
+  modalConfirm.className = 'modal-btn danger';
+  modalInput.hidden = true;
+
+  const label = document.createElement('label');
+  label.className = 'modal-check';
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.id = 'panicEraseKept';
+  check.checked = true;
+  label.append(check, document.createTextNode('Also erase kept sessions stored on disk'));
+  modalFields.replaceChildren(label);
 }
 
 function closeModal() {
   modalEl.hidden = true;
   modalMode = null;
   modalTargetId = null;
+  modalProxyTabId = null;
+  resetModalFields();
   window.browser.setOverlay(false);
 }
 
 async function confirmModal() {
-  const name = modalInput.value.trim();
-  if (modalMode === 'save') {
-    const result = await window.browser.saveSession(name);
+  if (modalMode === 'save' || modalMode === 'save-current') {
+    const name = modalInput.value.trim();
+    const result =
+      modalMode === 'save-current'
+        ? await window.browser.saveCurrentSession(name)
+        : await window.browser.saveSession(name);
     if (!result?.ok) {
       modalError.hidden = false;
       modalError.textContent =
@@ -377,6 +781,7 @@ async function confirmModal() {
     return;
   }
   if (modalMode === 'rename' && modalTargetId) {
+    const name = modalInput.value.trim();
     const result = await window.browser.renameSession(modalTargetId, name);
     if (!result?.ok) {
       modalError.hidden = false;
@@ -385,11 +790,47 @@ async function confirmModal() {
     }
     closeModal();
     await refreshSessions();
+    return;
   }
+  if (modalMode === 'proxy' && modalProxyTabId != null) {
+    const mode = $('proxyMode')?.value || 'direct';
+    const result = await window.browser.setProxy(modalProxyTabId, {
+      mode,
+      host: $('proxyHost')?.value || '',
+      port: $('proxyPort')?.value || '',
+      username: $('proxyUser')?.value || '',
+      password: $('proxyPass')?.value || '',
+    });
+    if (!result?.ok) {
+      modalError.hidden = false;
+      modalError.textContent = 'Could not apply proxy.';
+      return;
+    }
+    closeModal();
+    showToast(mode === 'direct' ? 'Proxy cleared' : 'Proxy applied');
+    return;
+  }
+  if (modalMode === 'panic') {
+    const eraseKept = !!$('panicEraseKept')?.checked;
+    closeModal();
+    await window.browser.confirmPanic(eraseKept);
+  }
+}
+
+function updateBookmarkButton() {
+  const active = state.tabs.find((t) => t.id === state.activeId);
+  const url = active?.url || '';
+  const bookmarked = /^https?:/i.test(url) && bookmarks.some((b) => b.url === url);
+  bookmarkBtn.classList.toggle('active-mark', bookmarked);
+  bookmarkBtn.querySelector('.ico-star').hidden = bookmarked;
+  bookmarkBtn.querySelector('.ico-star-filled').hidden = !bookmarked;
+  bookmarkBtn.disabled = !/^https?:/i.test(url);
+  bookmarkBtn.title = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
 }
 
 function render() {
   renderTabs();
+  if (state.downloads) renderDownloads(state.downloads);
 
   const active = state.tabs.find((t) => t.id === state.activeId);
   document.documentElement.style.setProperty('--accent', active ? active.color : '#3d7be8');
@@ -406,14 +847,32 @@ function render() {
   reloadBtn.setAttribute('aria-label', loading ? 'Stop' : 'Reload');
 
   setSecurity(active ? active.url : '');
+  updateBookmarkButton();
 
-  // Don't overwrite what the person is typing.
   if (document.activeElement !== address) {
     address.value = active && active.url !== 'about:blank' ? active.url : '';
   }
 }
 
-// ---------- find in page ----------
+function showPermission(payload) {
+  pendingPerm = payload;
+  if (!payload) {
+    permBar.hidden = true;
+    return;
+  }
+  permBar.hidden = false;
+  permLabel.textContent = payload.label || payload.permission;
+  permOrigin.textContent = payload.origin ? ` · ${payload.origin}` : '';
+}
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.hidden = true;
+  }, 2800);
+}
 
 function openFind() {
   findOpen = true;
@@ -441,8 +900,6 @@ $('findNext').addEventListener('click', () => window.browser.find(findInput.valu
 $('findPrev').addEventListener('click', () => window.browser.find(findInput.value, false, true));
 $('findClose').addEventListener('click', () => closeFind());
 
-// ---------- events from the main process ----------
-
 window.browser.onState((s) => {
   state = s;
   render();
@@ -461,16 +918,27 @@ window.browser.onFocusAddress(() => {
 
 window.browser.onRenameTab((id) => startRename(id));
 window.browser.onPickColor((id, color) => openColorPicker(id, color));
-window.browser.onPromptSaveSession((count) => {
-  if (!count) {
+window.browser.onPromptSaveSession((payload) => {
+  const count = typeof payload === 'number' ? payload : payload?.count;
+  const mode = typeof payload === 'object' && payload?.mode === 'current' ? 'save-current' : 'save';
+  if (!count && mode === 'save') {
     openModal('save');
     modalError.hidden = false;
     modalError.textContent = 'Open at least one website before saving.';
     return;
   }
-  openModal('save');
+  openModal(mode);
 });
+window.browser.onPromptProxy((data) => openModal('proxy', data));
+window.browser.onPromptPanic(() => openModal('panic'));
+window.browser.onPermission(showPermission);
+window.browser.onDownloads((list) => {
+  state.downloads = list;
+  renderDownloads(list);
+});
+window.browser.onToast((msg) => showToast(msg));
 window.browser.onRefreshSessions(() => refreshSessions());
+window.browser.onRefreshBookmarks(() => refreshBookmarks());
 window.browser.onOpenFind(openFind);
 window.browser.onCloseFind(() => closeFind(false));
 window.browser.onFindResult(({ active, total }) => {
@@ -488,7 +956,56 @@ modalEl.addEventListener('mousedown', (e) => {
   if (e.target === modalEl) closeModal();
 });
 
-// ---------- theme ----------
+$('permAllow').addEventListener('click', () => {
+  if (pendingPerm) window.browser.respondPermission(pendingPerm.tabId, true);
+});
+$('permBlock').addEventListener('click', () => {
+  if (pendingPerm) window.browser.respondPermission(pendingPerm.tabId, false);
+});
+
+downloadsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  downloadsOpen = !downloadsOpen;
+  downloadsPanel.hidden = !downloadsOpen;
+  downloadsBtn.setAttribute('aria-expanded', String(downloadsOpen));
+});
+$('dlClear').addEventListener('click', () => window.browser.clearDownloads());
+document.addEventListener('click', (e) => {
+  if (!downloadsOpen) return;
+  if (downloadsPanel.contains(e.target) || downloadsBtn.contains(e.target)) return;
+  downloadsOpen = false;
+  downloadsPanel.hidden = true;
+  downloadsBtn.setAttribute('aria-expanded', 'false');
+});
+
+bookmarkBtn.addEventListener('click', async () => {
+  await window.browser.toggleBookmark();
+  await refreshBookmarks();
+});
+$('sessionImport').addEventListener('click', async () => {
+  const result = await window.browser.importSessions();
+  if (result?.ok) {
+    showToast(`Imported ${result.added} session${result.added === 1 ? '' : 's'}`);
+    await refreshSessions();
+  } else if (result?.error === 'empty') showToast('No sessions found in that file');
+  else if (result?.error === 'format' || result?.error === 'invalid') showToast('Not a valid IncogBee sessions file');
+});
+$('sessionExport').addEventListener('click', async () => {
+  const result = await window.browser.exportSessions();
+  if (result?.ok) showToast(`Exported ${result.exported} session${result.exported === 1 ? '' : 's'}`);
+  else if (result?.error === 'empty') showToast('Save a session before exporting');
+});
+$('bmImport').addEventListener('click', async () => {
+  const result = await window.browser.importBookmarks();
+  if (result?.ok) {
+    showToast(`Imported ${result.added} bookmark${result.added === 1 ? '' : 's'}`);
+    await refreshBookmarks();
+  } else if (result?.error === 'empty') showToast('No bookmarks found in that file');
+});
+$('bmExport').addEventListener('click', async () => {
+  const result = await window.browser.exportBookmarks();
+  if (result?.ok) showToast('Bookmarks exported');
+});
 
 const themeBtn = $('theme');
 const moonIco = themeBtn.querySelector('.ico-moon');
@@ -504,8 +1021,6 @@ function applyThemeUi(theme) {
 
 window.browser.onTheme(applyThemeUi);
 window.browser.getTheme().then(applyThemeUi);
-
-// ---------- user input ----------
 
 $('new').addEventListener('click', () => window.browser.newTab());
 themeBtn.addEventListener('click', async () => {
@@ -526,3 +1041,13 @@ address.addEventListener('keydown', (e) => {
     render();
   }
 });
+
+document.addEventListener(
+  'pointerdown',
+  () => {
+    window.browser.noteActivity();
+  },
+  true
+);
+
+refreshBookmarks();
