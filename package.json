@@ -2,7 +2,7 @@
   "name": "incogbee",
   "productName": "IncogBee",
   "desktopName": "incogbee.desktop",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "A tiny browser where every tab is its own colour-coded, isolated, in-memory session",
   "author": "IncogBee <hello@incogbee.com>",
   "license": "MIT",

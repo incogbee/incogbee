@@ -275,14 +275,25 @@ function sessionGroupCount(sessionKey) {
   return state.tabs.filter((t) => t.sessionKey === sessionKey).length;
 }
 
+function sessionGroupIndex(sessionKey, tabId) {
+  let n = 0;
+  for (const t of state.tabs) {
+    if (t.sessionKey !== sessionKey) continue;
+    n += 1;
+    if (t.id === tabId) return n;
+  }
+  return n;
+}
+
 function renderMarkers(p, t) {
   p.markers.replaceChildren();
   if (t.shared) {
     const count = sessionGroupCount(t.sessionKey);
+    const index = sessionGroupIndex(t.sessionKey, t.id);
     const badge = document.createElement('span');
     badge.className = 'session-badge';
-    badge.title = `Shared session · ${count} tabs share cookies & login`;
-    badge.innerHTML = `${LINK_SVG}<span>${count}</span>`;
+    badge.title = `Shared session · tab ${index} of ${count} (same cookies & login)`;
+    badge.innerHTML = `${LINK_SVG}<span>${index}</span>`;
     p.markers.append(badge);
   }
   if (t.kept) {
@@ -343,7 +354,9 @@ function renderTabs() {
     p.name.hidden = !t.name;
     p.title.textContent = page;
     const bits = [];
-    if (t.shared) bits.push(`shared session (${sessionGroupCount(t.sessionKey)} tabs)`);
+    if (t.shared) {
+      bits.push(`shared session · ${sessionGroupIndex(t.sessionKey, t.id)} of ${sessionGroupCount(t.sessionKey)}`);
+    }
     if (t.kept) bits.push('kept on disk');
     if (t.hasProxy) bits.push('proxy');
     p.el.title =
@@ -835,16 +848,19 @@ function render() {
   const active = state.tabs.find((t) => t.id === state.activeId);
   document.documentElement.style.setProperty('--accent', active ? active.color : '#3d7be8');
 
-  const blank = !active || !active.url || active.url === 'about:blank';
+  const loading = !!(active && active.loading);
+  const blank = !active || (((!active.url || active.url === 'about:blank') && !loading));
   showWelcome(blank);
 
   backBtn.disabled = !active || !active.canGoBack;
   forwardBtn.disabled = !active || !active.canGoForward;
-  const loading = !!(active && active.loading);
   reloadBtn.querySelector('.ico-reload').hidden = loading;
   reloadBtn.querySelector('.ico-stop').hidden = !loading;
   reloadBtn.title = loading ? 'Stop' : 'Reload';
   reloadBtn.setAttribute('aria-label', loading ? 'Stop' : 'Reload');
+
+  addressField.classList.toggle('loading', loading);
+  addressField.title = loading ? 'Loading…' : '';
 
   setSecurity(active ? active.url : '');
   updateBookmarkButton();
@@ -1034,6 +1050,12 @@ reloadBtn.addEventListener('click', () => window.browser.reload());
 address.addEventListener('focus', () => address.select());
 address.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
+    const text = address.value.trim();
+    if (text) {
+      addressField.classList.add('loading');
+      addressField.title = 'Loading…';
+      showWelcome(false);
+    }
     window.browser.go(address.value);
     address.blur();
   } else if (e.key === 'Escape') {

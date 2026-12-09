@@ -170,7 +170,7 @@
   @keyframes pulse { to { opacity: 0.3; } }
   @media (prefers-reduced-motion: reduce) {
     .tab.loading .dot { animation: none; opacity: 0.5; }
-    .icon-btn, .nav, #welcome, .session-row, #toast { transition: none; animation: none; }
+    .icon-btn, .nav, #welcome, .session-row, #toast, .load-spin, .tab.loading .dot { transition: none; animation: none; }
   }
 
   .fav { flex: none; width: 12px; height: 12px; object-fit: contain; }
@@ -314,6 +314,21 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
   }
+  .field.loading {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+  .field.loading .load-spin { display: inline-flex; }
+  .load-spin {
+    display: none;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 1.6px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .field input {
     flex: 1;
     min-width: 0;
@@ -327,6 +342,7 @@
     user-select: text;
   }
   .field input::placeholder { color: var(--muted); }
+  .field.loading input { color: var(--muted); }
 
   .sec { display: none; flex: none; align-items: center; gap: 4px; color: var(--muted); }
   .sec.secure, .sec.insecure { display: inline-flex; }
@@ -732,6 +748,7 @@
       </span>
       <input id="address" type="text" spellcheck="false" autocomplete="off"
              placeholder="Search or enter address" aria-label="Address">
+      <span class="load-spin" id="addressSpin" aria-hidden="true" title="Loading"></span>
     </div>
 
     <div class="field" id="findField" hidden>

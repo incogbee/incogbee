@@ -386,17 +386,19 @@ function newTabOrFocus() {
   createTab();
 }
 
-function newSharedTab() {
-  const tab = tabs.get(activeId);
+function newSharedTab(fromId = activeId) {
+  const tab = tabs.get(fromId);
   if (!tab) {
     createTab();
     return;
   }
-  createTab('about:blank', {
+  const url = tab.view.webContents.getURL();
+  createTab(url && !isBlankUrl(url) ? url : 'about:blank', {
     name: tab.name,
     color: tab.color,
     sessionKey: tab.sessionKey,
     kept: getSessionMeta(tab.sessionKey).kept,
+    afterId: tab.id,
   });
 }
 
@@ -488,8 +490,8 @@ function snapshot() {
         id: t.id,
         name: t.name,
         title: t.title,
-        url: wc.getURL(),
-        loading: wc.isLoading(),
+        url: t.pendingUrl || wc.getURL(),
+        loading: wc.isLoading() || !!t.pendingUrl,
         canGoBack: wc.navigationHistory.canGoBack(),
         canGoForward: wc.navigationHistory.canGoForward(),
         color: t.color,
@@ -1113,6 +1115,13 @@ function openBookmark(id) {
 
 // ---------- tabs ----------
 
+function insertTabInOrder(id, afterId) {
+  if (tabOrder.includes(id)) return;
+  const at = afterId != null ? tabOrder.indexOf(afterId) : -1;
+  if (at >= 0) tabOrder.splice(at + 1, 0, id);
+  else tabOrder.push(id);
+}
+
 function createTab(
   url = 'about:blank',
   {
@@ -1122,6 +1131,7 @@ function createTab(
     kept = false,
     activate: shouldActivate = true,
     replaceId = null,
+    afterId = null,
   } = {}
 ) {
   const id = replaceId != null ? replaceId : nextId++;
@@ -1151,9 +1161,10 @@ function createTab(
     color: colorHex,
     faviconUrl: '',
     sessionKey: key,
+    pendingUrl: '',
   };
   tabs.set(id, tab);
-  if (!tabOrder.includes(id)) tabOrder.push(id);
+  insertTabInOrder(id, afterId);
 
   attachDownloadHandler(wc.session);
   setupPermissions(tab);
@@ -1163,7 +1174,13 @@ function createTab(
 
   wc.setWindowOpenHandler(({ url: target }) => {
     if (/^https?:/i.test(target)) {
-      createTab(target, { sessionKey: key, name: tab.name, color: tab.color, kept: meta.kept });
+      createTab(target, {
+        sessionKey: key,
+        name: tab.name,
+        color: tab.color,
+        kept: meta.kept,
+        afterId: id,
+      });
     }
     return { action: 'deny' };
   });
@@ -1180,6 +1197,7 @@ function createTab(
   });
   for (const evt of ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading']) {
     wc.on(evt, () => {
+      if (evt === 'did-navigate' || evt === 'did-stop-loading') tab.pendingUrl = '';
       noteActivity();
       if (meta.kept) upsertKeptRecord(tab);
       push();
@@ -1213,9 +1231,15 @@ function createTab(
         {
           label: 'Open in this session',
           click: () =>
-            createTab(p.linkURL, { sessionKey: key, name: tab.name, color: tab.color, kept: meta.kept }),
+            createTab(p.linkURL, {
+              sessionKey: key,
+              name: tab.name,
+              color: tab.color,
+              kept: meta.kept,
+              afterId: id,
+            }),
         },
-        { label: 'Open in new session', click: () => createTab(p.linkURL) },
+        { label: 'Open in new session', click: () => createTab(p.linkURL, { afterId: id }) },
         { label: 'Copy link', click: () => clipboard.writeText(p.linkURL) },
         { type: 'separator' }
       );
@@ -1459,13 +1483,7 @@ function showTabMenu(id) {
     {
       label: 'New tab in this session',
       accelerator: 'CmdOrCtrl+Shift+N',
-      click: () =>
-        createTab('about:blank', {
-          name: tab.name,
-          color: tab.color,
-          sessionKey: tab.sessionKey,
-          kept: meta.kept,
-        }),
+      click: () => newSharedTab(id),
     },
     {
       label: 'Duplicate in new session',
@@ -1777,10 +1795,24 @@ ipcMain.on('nav', (e, action, value) => {
   const wc = activeWebContents();
   if (!wc) return;
   switch (action) {
-    case 'go':
-      wc.loadURL(toUrl(String(value))).catch(() => {});
+    case 'go': {
+      const tab = tabs.get(activeId);
+      const target = toUrl(String(value));
+      if (tab && target !== 'about:blank') {
+        tab.pendingUrl = target;
+        push();
+      }
+      wc.loadURL(target)
+        .catch(() => {
+          if (tab) tab.pendingUrl = '';
+          push();
+        })
+        .then(() => {
+          if (tab) tab.pendingUrl = '';
+        });
       wc.focus();
       break;
+    }
     case 'back':
       wc.navigationHistory.goBack();
       break;
