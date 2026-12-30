@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('browser', {
   setKeep: (id, kept) => ipcRenderer.send('tab:keep', id, kept),
   focusUi: () => ipcRenderer.send('ui:focus'),
   setOverlay: (on) => ipcRenderer.send('ui:overlay', !!on),
+  setDownloadsPanel: (on) => ipcRenderer.send('ui:downloads-panel', !!on),
+  setSuggestOpen: (on) => ipcRenderer.send('ui:suggest', !!on),
   noteActivity: () => ipcRenderer.send('ui:activity'),
 
   // navigation
@@ -52,7 +54,10 @@ contextBridge.exposeInMainWorld('browser', {
   openSession: (id) => ipcRenderer.invoke('sessions:open', id),
   importSessions: () => ipcRenderer.invoke('sessions:import'),
   exportSessions: () => ipcRenderer.invoke('sessions:export'),
+  promptSave: (mode) => ipcRenderer.send('sessions:prompt', mode),
   showHome: () => ipcRenderer.send('sessions:home'),
+  listHistory: () => ipcRenderer.invoke('history:list'),
+  clearHistory: () => ipcRenderer.send('history:clear'),
 
   // bookmarks
   listBookmarks: () => ipcRenderer.invoke('bookmarks:list'),
@@ -73,9 +78,14 @@ contextBridge.exposeInMainWorld('browser', {
   onPromptPanic: (cb) => on('prompt-panic', cb),
   onPermission: (cb) => on('permission', cb),
   onDownloads: (cb) => on('downloads', cb),
+  onDownloadsOpen: (cb) => on('downloads-open', cb),
+  onDownloadsFloat: (cb) => on('downloads-float', cb),
   onToast: (cb) => on('toast', cb),
   onRefreshSessions: (cb) => on('refresh-sessions', cb),
   onRefreshBookmarks: (cb) => on('refresh-bookmarks', cb),
+  onRefreshHistory: (cb) => on('refresh-history', cb),
+  onCloseSuggest: (cb) => on('close-suggest', cb),
+  onDownloadsClose: (cb) => on('downloads-close', cb),
   onOpenFind: (cb) => on('open-find', cb),
   onCloseFind: (cb) => on('close-find', cb),
   onFindResult: (cb) => on('find-result', cb),

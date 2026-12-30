@@ -26,12 +26,13 @@ Windows builds run as a normal user (`asInvoker`). Machine-wide install is optio
 
 ## Features
 
-- Isolated in-memory session per tab (Ctrl/Cmd+T); optional shared session tabs (Ctrl/Cmd+Shift+N)
+- Isolated in-memory session per tab (Ctrl/Cmd+T); same-session tabs (Ctrl/Cmd+Alt+T, or Ctrl/Cmd+Shift+N)
 - Colour-coded sessions (rename, recolour, duplicate, drag to reorder)
+- Address bar remembers URLs you type, with suggestions and a Recent URLs list on the new-tab page
 - Per-tab permission prompts (camera, mic, location, notifications) — Allow / Block for that session
 - Downloads panel with progress, cancel, and show-in-folder
 - Reopen closed tab (Ctrl/Cmd+Shift+T) — restores URL/name/colour only, not logins
-- Session presets (saved groups with colour + start pages; JSON import/export) and bookmarks (HTML import/export)
+- Session presets (saved groups with colour + start pages; JSON import/export) and bookmarks (Ctrl/Cmd+D, HTML import/export); save from the toolbar or Ctrl/Cmd+Shift+S
 - Opt-in “Keep this session” so a login can survive restart (off by default, marked on the tab)
 - Per-session HTTP/SOCKS5 proxy
 - Panic wipe (Ctrl/Cmd+Shift+Escape) and optional idle auto-close

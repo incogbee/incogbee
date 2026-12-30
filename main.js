@@ -24,9 +24,11 @@ const PREFS_PATH = () => path.join(app.getPath('userData'), 'prefs.json');
 const SESSIONS_PATH = () => path.join(app.getPath('userData'), 'sessions.json');
 const KEPT_PATH = () => path.join(app.getPath('userData'), 'kept-sessions.json');
 const BOOKMARKS_PATH = () => path.join(app.getPath('userData'), 'bookmarks.json');
+const HISTORY_PATH = () => path.join(app.getPath('userData'), 'url-history.json');
 
 const COLORS = ['#3d7be8', '#ef6a55', '#e0a010', '#2fa66a', '#8b5cf6', '#e0569b', '#1aa7b8', '#6b7a8c'];
 const CLOSED_STACK_MAX = 25;
+const HISTORY_MAX = 80;
 const PERMISSION_LABELS = {
   media: 'Camera & microphone',
   mediaKeySystem: 'Protected media',
@@ -94,6 +96,57 @@ function writeKept(data) {
 function loadBookmarks() {
   const data = loadJson(BOOKMARKS_PATH(), { bookmarks: [] });
   return { bookmarks: Array.isArray(data.bookmarks) ? data.bookmarks : [] };
+}
+
+function loadHistory() {
+  const data = loadJson(HISTORY_PATH(), { urls: [] });
+  return Array.isArray(data.urls) ? data.urls.filter((e) => e && /^https?:/i.test(e.url)) : [];
+}
+
+function writeHistory(urls) {
+  writeJson(HISTORY_PATH(), { urls: urls.slice(0, HISTORY_MAX) });
+}
+
+function listHistory() {
+  return loadHistory();
+}
+
+function canonicalUrl(url) {
+  try {
+    return new URL(url).href;
+  } catch {
+    return String(url || '');
+  }
+}
+
+function rememberUrl(raw, title = '') {
+  const url = canonicalUrl(toUrl(String(raw || '')));
+  if (!/^https?:/i.test(url)) return;
+  const next = loadHistory().filter((e) => canonicalUrl(e.url) !== url);
+  next.unshift({
+    url,
+    title: String(title || '').trim().slice(0, 120),
+    at: Date.now(),
+  });
+  writeHistory(next);
+  toUi('refresh-history');
+}
+
+function updateHistoryTitle(url, title) {
+  const href = canonicalUrl(url);
+  if (!/^https?:/i.test(href) || !title) return;
+  const urls = loadHistory();
+  const hit = urls.find((e) => canonicalUrl(e.url) === href);
+  if (!hit || hit.title === title) return;
+  hit.title = String(title).trim().slice(0, 120);
+  writeHistory(urls);
+  toUi('refresh-history');
+}
+
+function clearHistory() {
+  writeHistory([]);
+  toUi('refresh-history');
+  toUi('toast', 'Remembered URLs cleared');
 }
 
 function writeBookmarks(data) {
@@ -368,6 +421,10 @@ function showWelcome() {
 
 function setChromeOverlay(on) {
   chromeOverlay = !!on;
+  if (chromeOverlay && suggestOpen) {
+    suggestOpen = false;
+    toUi('close-suggest');
+  }
   layout();
 }
 
@@ -425,6 +482,8 @@ let activeId = null;
 let nextId = 1;
 let chromeOverlay = false;
 let permBarVisible = false;
+let downloadsPanelOpen = false;
+let suggestOpen = false;
 const closedStack = [];
 const sessionMeta = new Map();
 const downloads = new Map();
@@ -464,6 +523,24 @@ function chromeHeight() {
   return BASE_CHROME_HEIGHT + (permBarVisible ? PERM_BAR_HEIGHT : 0);
 }
 
+function setDownloadsPanelOpen(on) {
+  downloadsPanelOpen = !!on;
+  if (downloadsPanelOpen && suggestOpen) {
+    suggestOpen = false;
+    toUi('close-suggest');
+  }
+  layout();
+}
+
+function setSuggestOpen(on) {
+  suggestOpen = !!on;
+  if (suggestOpen && downloadsPanelOpen) {
+    downloadsPanelOpen = false;
+    toUi('downloads-close');
+  }
+  layout();
+}
+
 function originOf(url) {
   try {
     return new URL(url).origin;
@@ -501,8 +578,9 @@ function snapshot() {
         sessionKey: t.sessionKey,
       };
     }),
-    downloads: [...downloads.values()],
+    downloads: serializeDownloads(),
     canReopen: closedStack.length > 0,
+    savable: captureOpenTabs().length > 0,
     idleMinutes: Number(loadPrefs().idleMinutes) || 0,
   };
 }
@@ -521,7 +599,10 @@ function layout() {
   const { width, height } = win.contentView.getBounds();
   const ch = chromeHeight();
   const expand = chromeOverlay || activeIsBlank();
+  const floatOverlay = (downloadsPanelOpen || suggestOpen) && !expand;
+
   if (expand) {
+    ui.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1a1e24' : '#f0f2f5');
     ui.setBounds({ x: 0, y: 0, width, height });
     for (const t of tabs.values()) {
       t.view.setVisible(false);
@@ -532,8 +613,12 @@ function layout() {
         height: Math.max(0, height - ch),
       });
     }
-  } else {
-    ui.setBounds({ x: 0, y: 0, width, height: ch });
+    toUi('downloads-float', false);
+  } else if (floatOverlay) {
+    // Float chrome + overlay panel over the page (no empty chrome band).
+    // Page stays put; a scrim in the UI captures clicks outside the panel.
+    ui.setBackgroundColor('#00000000');
+    ui.setBounds({ x: 0, y: 0, width, height });
     for (const t of tabs.values()) {
       t.view.setVisible(t.id === activeId);
       t.view.setBounds({
@@ -543,6 +628,22 @@ function layout() {
         height: Math.max(0, height - ch),
       });
     }
+    win.contentView.addChildView(ui);
+    toUi('downloads-float', true);
+  } else {
+    ui.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#1a1e24' : '#f0f2f5');
+    ui.setBounds({ x: 0, y: 0, width, height: ch });
+    for (const t of tabs.values()) {
+      t.view.setVisible(t.id === activeId);
+      t.view.setBounds({
+        x: 0,
+        y: ch,
+        width,
+        height: Math.max(0, height - ch),
+      });
+      if (t.id === activeId) win.contentView.addChildView(t.view);
+    }
+    toUi('downloads-float', false);
   }
 }
 
@@ -601,10 +702,64 @@ async function loadFavicon(url) {
 }
 
 // ---------- downloads ----------
+// Keep DownloadItem objects out of IPC payloads — cloning them freezes the chrome UI.
 
-function pushDownloads() {
-  toUi('downloads', [...downloads.values()]);
-  push();
+const downloadItems = new Map(); // id -> DownloadItem
+let downloadPushTimer = null;
+
+function uniqueSavePath(dir, filename) {
+  const safe = String(filename || 'download').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+  let candidate = path.join(dir, safe);
+  if (!fs.existsSync(candidate)) return { filename: safe, savePath: candidate };
+  const ext = path.extname(safe);
+  const base = path.basename(safe, ext);
+  let i = 1;
+  while (fs.existsSync(candidate)) {
+    const name = `${base} (${i})${ext}`;
+    candidate = path.join(dir, name);
+    if (!fs.existsSync(candidate)) return { filename: name, savePath: candidate };
+    i += 1;
+  }
+  return { filename: safe, savePath: candidate };
+}
+
+function serializeDownloads() {
+  return [...downloads.values()].map((d) => ({
+    id: d.id,
+    filename: d.filename,
+    url: d.url,
+    path: d.path,
+    received: d.received,
+    total: d.total,
+    state: d.state,
+    speed: d.speed || 0,
+  }));
+}
+
+function flushDownloads(openPanel = false) {
+  downloadPushDirty = false;
+  toUi('downloads', serializeDownloads());
+  if (openPanel) toUi('downloads-open');
+}
+
+let downloadPushDirty = false;
+
+function pushDownloads(opts = {}) {
+  const { immediate = false, openPanel = false } = opts;
+  if (openPanel || immediate) {
+    if (downloadPushTimer) {
+      clearTimeout(downloadPushTimer);
+      downloadPushTimer = null;
+    }
+    flushDownloads(openPanel);
+    return;
+  }
+  downloadPushDirty = true;
+  if (downloadPushTimer) return;
+  downloadPushTimer = setTimeout(() => {
+    downloadPushTimer = null;
+    if (downloadPushDirty) flushDownloads(false);
+  }, 250);
 }
 
 function attachDownloadHandler(ses) {
@@ -612,43 +767,62 @@ function attachDownloadHandler(ses) {
   hookedSessions.add(ses);
   ses.on('will-download', (_e, item) => {
     const id = nextDownloadId++;
-    const filename = item.getFilename();
-    const savePath = path.join(app.getPath('downloads'), filename);
-    item.setSavePath(savePath);
+    const dir = app.getPath('downloads');
+    const { filename, savePath } = uniqueSavePath(dir, item.getFilename());
+    try {
+      item.setSavePath(savePath);
+    } catch {
+      /* path may still work via default */
+    }
+
     const record = {
       id,
       filename,
       url: item.getURL(),
       path: savePath,
       received: 0,
-      total: item.getTotalBytes(),
+      total: item.getTotalBytes() || 0,
       state: 'progressing',
+      speed: 0,
+      startedAt: Date.now(),
+      lastBytes: 0,
+      lastAt: Date.now(),
     };
     downloads.set(id, record);
-    pushDownloads();
+    downloadItems.set(id, item);
+    pushDownloads({ immediate: true, openPanel: true });
 
     item.on('updated', (_ev, state) => {
-      record.received = item.getReceivedBytes();
-      record.total = item.getTotalBytes();
-      record.state = state;
+      const now = Date.now();
+      const received = item.getReceivedBytes();
+      const elapsed = Math.max(1, now - (record.lastAt || now));
+      if (now - (record.lastAt || 0) >= 200) {
+        record.speed = Math.max(0, ((received - (record.lastBytes || 0)) * 1000) / elapsed);
+        record.lastBytes = received;
+        record.lastAt = now;
+      }
+      record.received = received;
+      record.total = item.getTotalBytes() || record.total || 0;
+      record.state = state || 'progressing';
       pushDownloads();
     });
+
     item.once('done', (_ev, state) => {
       record.received = item.getReceivedBytes();
-      record.total = item.getTotalBytes();
-      record.state = state;
-      record.item = null;
-      pushDownloads();
+      record.total = item.getTotalBytes() || record.total || record.received;
+      record.state = state || 'completed';
+      record.speed = 0;
+      downloadItems.delete(id);
+      pushDownloads({ immediate: true });
     });
-    record.item = item;
   });
 }
 
 function cancelDownload(id) {
-  const d = downloads.get(id);
-  if (!d?.item) return;
+  const item = downloadItems.get(id);
+  if (!item) return;
   try {
-    d.item.cancel();
+    item.cancel();
   } catch {
     /* already done */
   }
@@ -668,9 +842,11 @@ function openDownload(id) {
 
 function clearFinishedDownloads() {
   for (const [id, d] of downloads) {
-    if (d.state !== 'progressing' && d.state !== 'interrupted') downloads.delete(id);
+    if (d.state === 'progressing' || d.state === 'interrupted') continue;
+    downloads.delete(id);
+    downloadItems.delete(id);
   }
-  pushDownloads();
+  pushDownloads({ immediate: true });
 }
 
 // ---------- permissions ----------
@@ -1021,9 +1197,13 @@ function toggleBookmark() {
   const existing = data.bookmarks.find((b) => b.url === url);
   if (existing) {
     removeBookmark(existing.id);
+    toUi('refresh-bookmarks');
+    toUi('toast', 'Bookmark removed');
     return { ok: true, bookmarked: false };
   }
   addBookmark(wc.getTitle() || url, url);
+  toUi('refresh-bookmarks');
+  toUi('toast', 'Bookmarked');
   return { ok: true, bookmarked: true };
 }
 
@@ -1193,6 +1373,7 @@ function createTab(
 
   wc.on('page-title-updated', (_e, title) => {
     tab.title = title;
+    updateHistoryTitle(wc.getURL(), title);
     push();
   });
   for (const evt of ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading']) {
@@ -1276,6 +1457,32 @@ function createTab(
       },
       { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => wc.reload() },
       { type: 'separator' },
+      {
+        label: loadBookmarks().bookmarks.some((b) => b.url === wc.getURL())
+          ? 'Remove bookmark'
+          : 'Bookmark this page',
+        accelerator: 'CmdOrCtrl+D',
+        enabled: /^https?:/i.test(wc.getURL()),
+        click: () => {
+          if (id !== activeId) activate(id);
+          toggleBookmark();
+        },
+      },
+      {
+        label: 'Save this tab as…',
+        enabled: /^https?:/i.test(wc.getURL()),
+        click: () => {
+          if (id !== activeId) activate(id);
+          promptSaveSession('current');
+        },
+      },
+      {
+        label: 'Save open tabs as…',
+        accelerator: 'CmdOrCtrl+Shift+S',
+        enabled: captureOpenTabs().length > 0,
+        click: () => promptSaveSession('all'),
+      },
+      { type: 'separator' },
       { label: 'Inspect element', click: () => wc.inspectElement(p.x, p.y) }
     );
     Menu.buildFromTemplate(items).popup({ window: win });
@@ -1298,6 +1505,10 @@ function activate(id) {
 
   activeWebContents()?.stopFindInPage('clearSelection');
   toUi('close-find');
+  if (suggestOpen) {
+    suggestOpen = false;
+    toUi('close-suggest');
+  }
 
   activeId = id;
   layout();
@@ -1482,7 +1693,7 @@ function showTabMenu(id) {
     { type: 'separator' },
     {
       label: 'New tab in this session',
-      accelerator: 'CmdOrCtrl+Shift+N',
+      accelerator: 'CmdOrCtrl+Alt+T',
       click: () => newSharedTab(id),
     },
     {
@@ -1512,8 +1723,25 @@ function showTabMenu(id) {
       click: () => promptProxy(id),
     },
     {
+      label: loadBookmarks().bookmarks.some((b) => b.url === tab.view.webContents.getURL())
+        ? 'Remove bookmark'
+        : 'Bookmark this page',
+      accelerator: 'CmdOrCtrl+D',
+      enabled: /^https?:/i.test(tab.view.webContents.getURL()),
+      click: () => {
+        if (id !== activeId) activate(id);
+        toggleBookmark();
+      },
+    },
+    {
       label: 'Save this tab as…',
       click: () => promptSaveSession('current'),
+    },
+    {
+      label: 'Save open tabs as…',
+      accelerator: 'CmdOrCtrl+Shift+S',
+      enabled: captureOpenTabs().length > 0,
+      click: () => promptSaveSession('all'),
     },
     { type: 'separator' },
     {
@@ -1549,13 +1777,14 @@ async function panicClose({ eraseKept = true } = {}) {
     }
   }
   pendingPermission.clear();
-  for (const d of downloads.values()) {
+  for (const item of downloadItems.values()) {
     try {
-      d.item?.cancel();
+      item.cancel();
     } catch {
       /* ignore */
     }
   }
+  downloadItems.clear();
   downloads.clear();
 
   const keys = new Set([...tabs.values()].map((t) => t.sessionKey));
@@ -1597,6 +1826,8 @@ async function panicClose({ eraseKept = true } = {}) {
 
   if (eraseKept) {
     writeKept({ sessions: [] });
+    writeHistory([]);
+    toUi('refresh-history');
   }
 
   createTab();
@@ -1617,7 +1848,7 @@ function showChromeMenu() {
     { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => newTabOrFocus() },
     {
       label: 'New tab in this session',
-      accelerator: 'CmdOrCtrl+Shift+N',
+      accelerator: 'CmdOrCtrl+Alt+T',
       click: () => newSharedTab(),
     },
     {
@@ -1649,6 +1880,14 @@ function showChromeMenu() {
       click: () => exportSessions(),
     },
     { type: 'separator' },
+    {
+      label: loadBookmarks().bookmarks.some((b) => b.url === (activeWebContents()?.getURL() || ''))
+        ? 'Remove bookmark'
+        : 'Bookmark this page',
+      accelerator: 'CmdOrCtrl+D',
+      enabled: /^https?:/i.test(activeWebContents()?.getURL() || ''),
+      click: () => toggleBookmark(),
+    },
     { label: 'Bookmarks', click: () => showWelcome() },
     {
       label: 'Import bookmarks…',
@@ -1657,6 +1896,11 @@ function showChromeMenu() {
     {
       label: 'Export bookmarks…',
       click: () => exportBookmarks(),
+    },
+    {
+      label: 'Clear remembered URLs',
+      enabled: loadHistory().length > 0,
+      click: () => clearHistory(),
     },
     { type: 'separator' },
     { label: 'Find in page', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
@@ -1728,10 +1972,21 @@ ipcMain.handle('sessions:delete', (e, id) => (fromUi(e) ? deleteSavedSession(id)
 ipcMain.handle('sessions:open', (e, id) => (fromUi(e) ? openSavedSession(id) : { ok: false }));
 ipcMain.handle('sessions:import', (e) => (fromUi(e) ? importSessions() : { ok: false }));
 ipcMain.handle('sessions:export', (e) => (fromUi(e) ? exportSessions() : { ok: false }));
+ipcMain.on('sessions:prompt', (e, mode) => fromUi(e) && promptSaveSession(mode === 'current' ? 'current' : 'all'));
 ipcMain.on('sessions:home', (e) => fromUi(e) && showWelcome());
+ipcMain.handle('history:list', (e) => (fromUi(e) ? listHistory() : []));
+ipcMain.on('history:clear', (e) => fromUi(e) && clearHistory());
 ipcMain.on('ui:overlay', (e, on) => {
   if (!fromUi(e)) return;
   setChromeOverlay(!!on);
+});
+ipcMain.on('ui:downloads-panel', (e, on) => {
+  if (!fromUi(e)) return;
+  setDownloadsPanelOpen(!!on);
+});
+ipcMain.on('ui:suggest', (e, on) => {
+  if (!fromUi(e)) return;
+  setSuggestOpen(!!on);
 });
 
 ipcMain.on('permission:respond', (e, tabId, allow) => {
@@ -1800,6 +2055,7 @@ ipcMain.on('nav', (e, action, value) => {
       const target = toUrl(String(value));
       if (tab && target !== 'about:blank') {
         tab.pendingUrl = target;
+        rememberUrl(target);
         push();
       }
       wc.loadURL(target)
@@ -1837,7 +2093,8 @@ function buildMenu() {
       label: 'Tab',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => newTabOrFocus() },
-        { label: 'New Tab in Session', accelerator: 'CmdOrCtrl+Shift+N', click: () => newSharedTab() },
+        { label: 'New Tab in Session', accelerator: 'CmdOrCtrl+Alt+T', click: () => newSharedTab() },
+        hidden('CmdOrCtrl+Shift+N', () => newSharedTab()),
         { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => reopenClosedTab() },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => activeId && closeTab(activeId) },
         { label: 'Rename Session', accelerator: 'F2', click: () => activeId && requestRename(activeId) },
@@ -1850,11 +2107,16 @@ function buildMenu() {
           },
         },
         { label: 'Find in Page', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
+        { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => toggleBookmark() },
         { type: 'separator' },
         {
           label: 'Save Open Tabs As…',
           accelerator: 'CmdOrCtrl+Shift+S',
           click: () => promptSaveSession('all'),
+        },
+        {
+          label: 'Save This Tab As…',
+          click: () => promptSaveSession('current'),
         },
         { label: 'Saved Sessions', click: () => showWelcome() },
         { type: 'separator' },

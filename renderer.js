@@ -6,6 +6,7 @@ const forwardBtn = $('forward');
 const reloadBtn = $('reload');
 const sec = $('sec');
 const addressField = $('addressField');
+const addressWrap = document.querySelector('.address-wrap');
 const findField = $('findField');
 const findInput = $('findInput');
 const findCount = $('findCount');
@@ -14,6 +15,10 @@ const sessionListEl = $('sessionList');
 const sessionEmptyEl = $('sessionEmpty');
 const bookmarkListEl = $('bookmarkList');
 const bookmarkEmptyEl = $('bookmarkEmpty');
+const historyListEl = $('historyList');
+const historyEmptyEl = $('historyEmpty');
+const suggestPanel = $('suggestPanel');
+const saveSessionBtn = $('saveSessionBtn');
 const modalEl = $('modal');
 const modalTitle = $('modalTitle');
 const modalCopy = $('modalCopy');
@@ -37,7 +42,11 @@ let renaming = null;
 let findOpen = false;
 let savedSessions = [];
 let bookmarks = [];
+let urlHistory = [];
 let welcomeVisible = false;
+let suggestOpen = false;
+let suggestIndex = -1;
+let suggestItems = [];
 let modalMode = null;
 let modalTargetId = null;
 let modalProxyTabId = null;
@@ -434,16 +443,47 @@ function hostLabel(url) {
 }
 
 function formatBytes(n) {
-  if (!n || n < 0) return '';
-  if (n < 1024) return `${n} B`;
+  if (!n || n < 0) return '0 B';
+  if (n < 1024) return `${Math.round(n)} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatSpeed(bps) {
+  if (!bps || bps < 1) return '';
+  return `${formatBytes(bps)}/s`;
+}
+
+function setDownloadsFloat(on) {
+  document.documentElement.classList.toggle('downloads-float', !!on);
+  const scrim = $('downloadsScrim');
+  if (scrim) scrim.hidden = !on;
+}
+
+function openDownloadsPanel() {
+  closeSuggest();
+  downloadsOpen = true;
+  downloadsPanel.hidden = false;
+  downloadsBtn.setAttribute('aria-expanded', 'true');
+  window.browser.setDownloadsPanel(true);
+}
+
+function closeDownloadsPanel() {
+  downloadsOpen = false;
+  downloadsPanel.hidden = true;
+  downloadsBtn.setAttribute('aria-expanded', 'false');
+  window.browser.setDownloadsPanel(false);
 }
 
 function renderDownloads(list) {
   const items = list || state.downloads || [];
   dlList.replaceChildren();
   dlEmpty.hidden = items.length > 0;
+  const activeCount = items.filter((d) => d.state === 'progressing').length;
+  downloadsBtn.classList.toggle('active-mark', activeCount > 0);
+  downloadsBtn.title = activeCount ? `Downloads (${activeCount} active)` : 'Downloads';
+
   for (const d of items) {
     const row = document.createElement('div');
     row.className = 'dl-row';
@@ -453,11 +493,17 @@ function renderDownloads(list) {
     name.title = d.path || d.filename;
     const meta = document.createElement('div');
     meta.className = 'dl-meta';
-    const pct = d.total > 0 ? Math.round((d.received / d.total) * 100) : 0;
+    const pct = d.total > 0 ? Math.min(100, Math.round((d.received / d.total) * 100)) : 0;
     if (d.state === 'progressing') {
-      meta.textContent = d.total > 0 ? `${pct}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}` : formatBytes(d.received);
-    } else if (d.state === 'completed') meta.textContent = 'Completed';
+      const parts = [];
+      if (d.total > 0) parts.push(`${pct}% · ${formatBytes(d.received)} / ${formatBytes(d.total)}`);
+      else parts.push(formatBytes(d.received));
+      const speed = formatSpeed(d.speed);
+      if (speed) parts.push(speed);
+      meta.textContent = parts.join(' · ');
+    } else if (d.state === 'completed') meta.textContent = `Completed · ${formatBytes(d.received || d.total)}`;
     else if (d.state === 'cancelled') meta.textContent = 'Cancelled';
+    else if (d.state === 'interrupted') meta.textContent = 'Interrupted';
     else meta.textContent = d.state || '';
 
     const actions = document.createElement('div');
@@ -493,11 +539,12 @@ function renderDownloads(list) {
     }
 
     row.append(name, actions, meta);
-    if (d.state === 'progressing' && d.total > 0) {
+    if (d.state === 'progressing') {
       const bar = document.createElement('div');
       bar.className = 'dl-bar';
       const fill = document.createElement('span');
-      fill.style.width = `${pct}%`;
+      fill.style.width = d.total > 0 ? `${pct}%` : '35%';
+      if (!(d.total > 0)) fill.classList.add('indeterminate');
       bar.append(fill);
       row.append(bar);
     }
@@ -593,6 +640,129 @@ function renderSessions() {
   }
 }
 
+function renderHistory() {
+  historyListEl.replaceChildren();
+  const empty = urlHistory.length === 0;
+  historyEmptyEl.hidden = !empty;
+  historyListEl.hidden = empty;
+  $('historyClear').hidden = empty;
+  if (empty) return;
+
+  for (const entry of urlHistory.slice(0, 8)) {
+    const row = document.createElement('div');
+    row.className = 'bookmark-row';
+    row.setAttribute('role', 'listitem');
+
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'bookmark-open';
+    const top = document.createElement('div');
+    top.className = 'bookmark-top';
+    const name = document.createElement('span');
+    name.className = 'bookmark-name';
+    name.textContent = entry.title || hostLabel(entry.url);
+    const url = document.createElement('span');
+    url.className = 'bookmark-url';
+    url.textContent = hostLabel(entry.url);
+    top.append(name, url);
+    open.append(top);
+    open.title = entry.url;
+    open.addEventListener('click', () => {
+      address.value = entry.url;
+      goAddress(entry.url);
+    });
+    row.append(open);
+    historyListEl.append(row);
+  }
+}
+
+function filteredHistory(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const items = urlHistory.filter((entry) => {
+    if (!q) return true;
+    return (
+      entry.url.toLowerCase().includes(q) ||
+      String(entry.title || '').toLowerCase().includes(q) ||
+      hostLabel(entry.url).toLowerCase().includes(q)
+    );
+  });
+  return items.slice(0, 8);
+}
+
+function setSuggestVisible(on) {
+  if (suggestOpen === on) {
+    if (!on) return;
+  }
+  suggestOpen = on;
+  suggestPanel.hidden = !on;
+  address.setAttribute('aria-expanded', String(on));
+  window.browser.setSuggestOpen(on);
+  if (!on) {
+    suggestIndex = -1;
+    suggestItems = [];
+    suggestPanel.replaceChildren();
+  }
+}
+
+function closeSuggest() {
+  setSuggestVisible(false);
+}
+
+function renderSuggest() {
+  suggestPanel.replaceChildren();
+  if (!suggestItems.length) {
+    const empty = document.createElement('div');
+    empty.className = 'suggest-empty';
+    empty.textContent = urlHistory.length ? 'No matching URLs' : 'Typed URLs will appear here';
+    suggestPanel.append(empty);
+    return;
+  }
+  suggestItems.forEach((entry, i) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'suggest-row' + (i === suggestIndex ? ' active' : '');
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(i === suggestIndex));
+    const title = document.createElement('span');
+    title.className = 'suggest-title';
+    title.textContent = entry.title || hostLabel(entry.url);
+    const url = document.createElement('span');
+    url.className = 'suggest-url';
+    url.textContent = entry.url;
+    row.append(title, url);
+    row.addEventListener('mousedown', (e) => e.preventDefault());
+    row.addEventListener('click', () => {
+      address.value = entry.url;
+      goAddress(entry.url);
+    });
+    suggestPanel.append(row);
+  });
+}
+
+function openSuggest(query = address.value) {
+  if (findOpen) return;
+  suggestItems = filteredHistory(query);
+  if (!suggestItems.length && !urlHistory.length && !address.value.trim()) {
+    closeSuggest();
+    return;
+  }
+  if (suggestIndex >= suggestItems.length) suggestIndex = suggestItems.length - 1;
+  setSuggestVisible(true);
+  renderSuggest();
+}
+
+function goAddress(value) {
+  const text = String(value || '').trim();
+  closeSuggest();
+  if (text) {
+    addressField.classList.add('loading');
+    addressField.title = 'Loading…';
+    showWelcome(false);
+  }
+  window.browser.go(text);
+  address.blur();
+}
+
 function renderBookmarks() {
   bookmarkListEl.replaceChildren();
   const empty = bookmarks.length === 0;
@@ -652,6 +822,15 @@ async function refreshBookmarks() {
   updateBookmarkButton();
 }
 
+async function refreshHistory() {
+  urlHistory = await window.browser.listHistory();
+  renderHistory();
+  if (suggestOpen) {
+    suggestItems = filteredHistory(address.value);
+    renderSuggest();
+  }
+}
+
 function showWelcome(show) {
   const turnedOn = show && !welcomeVisible;
   welcomeVisible = show;
@@ -659,6 +838,7 @@ function showWelcome(show) {
   if (turnedOn) {
     refreshSessions();
     refreshBookmarks();
+    refreshHistory();
   }
 }
 
@@ -838,7 +1018,8 @@ function updateBookmarkButton() {
   bookmarkBtn.querySelector('.ico-star').hidden = bookmarked;
   bookmarkBtn.querySelector('.ico-star-filled').hidden = !bookmarked;
   bookmarkBtn.disabled = !/^https?:/i.test(url);
-  bookmarkBtn.title = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
+  bookmarkBtn.title = bookmarked ? 'Remove bookmark (Ctrl/Cmd+D)' : 'Bookmark this page (Ctrl/Cmd+D)';
+  saveSessionBtn.disabled = !state.savable;
 }
 
 function render() {
@@ -891,8 +1072,9 @@ function showToast(msg) {
 }
 
 function openFind() {
+  closeSuggest();
   findOpen = true;
-  addressField.hidden = true;
+  addressWrap.hidden = true;
   findField.hidden = false;
   findInput.focus();
   findInput.select();
@@ -902,7 +1084,7 @@ function closeFind(notifyMain = true) {
   if (!findOpen) return;
   findOpen = false;
   findField.hidden = true;
-  addressField.hidden = false;
+  addressWrap.hidden = false;
   findCount.textContent = '';
   if (notifyMain) window.browser.findStop();
 }
@@ -930,6 +1112,7 @@ window.browser.onFavicon((id, data) => {
 window.browser.onFocusAddress(() => {
   address.focus();
   address.select();
+  openSuggest('');
 });
 
 window.browser.onRenameTab((id) => startRename(id));
@@ -952,9 +1135,14 @@ window.browser.onDownloads((list) => {
   state.downloads = list;
   renderDownloads(list);
 });
+window.browser.onDownloadsOpen(() => openDownloadsPanel());
+window.browser.onDownloadsFloat((on) => setDownloadsFloat(on));
 window.browser.onToast((msg) => showToast(msg));
 window.browser.onRefreshSessions(() => refreshSessions());
 window.browser.onRefreshBookmarks(() => refreshBookmarks());
+window.browser.onRefreshHistory(() => refreshHistory());
+window.browser.onCloseSuggest(() => closeSuggest());
+window.browser.onDownloadsClose(() => closeDownloadsPanel());
 window.browser.onOpenFind(openFind);
 window.browser.onCloseFind(() => closeFind(false));
 window.browser.onFindResult(({ active, total }) => {
@@ -981,22 +1169,32 @@ $('permBlock').addEventListener('click', () => {
 
 downloadsBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  downloadsOpen = !downloadsOpen;
-  downloadsPanel.hidden = !downloadsOpen;
-  downloadsBtn.setAttribute('aria-expanded', String(downloadsOpen));
+  if (downloadsOpen) closeDownloadsPanel();
+  else openDownloadsPanel();
 });
-$('dlClear').addEventListener('click', () => window.browser.clearDownloads());
+$('downloadsScrim').addEventListener('click', () => {
+  if (suggestOpen) closeSuggest();
+  else closeDownloadsPanel();
+});
 document.addEventListener('click', (e) => {
   if (!downloadsOpen) return;
   if (downloadsPanel.contains(e.target) || downloadsBtn.contains(e.target)) return;
-  downloadsOpen = false;
-  downloadsPanel.hidden = true;
-  downloadsBtn.setAttribute('aria-expanded', 'false');
+  if (e.target === $('downloadsScrim')) return; // handled above
+  // Outside clicks on chrome (not page) still close the panel.
+  if (!document.documentElement.classList.contains('downloads-float')) {
+    closeDownloadsPanel();
+  }
 });
 
 bookmarkBtn.addEventListener('click', async () => {
   await window.browser.toggleBookmark();
   await refreshBookmarks();
+});
+saveSessionBtn.addEventListener('click', () => window.browser.promptSave('all'));
+$('sessionSave').addEventListener('click', () => window.browser.promptSave('all'));
+$('historyClear').addEventListener('click', async () => {
+  window.browser.clearHistory();
+  await refreshHistory();
 });
 $('sessionImport').addEventListener('click', async () => {
   const result = await window.browser.importSessions();
@@ -1038,7 +1236,11 @@ function applyThemeUi(theme) {
 window.browser.onTheme(applyThemeUi);
 window.browser.getTheme().then(applyThemeUi);
 
-$('new').addEventListener('click', () => window.browser.newTab());
+$('new').addEventListener('click', (e) => {
+  if (e.shiftKey) window.browser.newSharedTab();
+  else window.browser.newTab();
+});
+$('newShared').addEventListener('click', () => window.browser.newSharedTab());
 themeBtn.addEventListener('click', async () => {
   applyThemeUi(await window.browser.toggleTheme());
 });
@@ -1047,23 +1249,47 @@ backBtn.addEventListener('click', () => window.browser.back());
 forwardBtn.addEventListener('click', () => window.browser.forward());
 reloadBtn.addEventListener('click', () => window.browser.reload());
 
-address.addEventListener('focus', () => address.select());
+address.addEventListener('focus', () => {
+  address.select();
+  openSuggest('');
+});
+address.addEventListener('input', () => {
+  suggestIndex = -1;
+  openSuggest(address.value);
+});
 address.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    const text = address.value.trim();
-    if (text) {
-      addressField.classList.add('loading');
-      addressField.title = 'Loading…';
-      showWelcome(false);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!suggestOpen) openSuggest();
+    if (!suggestItems.length) return;
+    if (suggestIndex < 0) suggestIndex = e.key === 'ArrowDown' ? 0 : suggestItems.length - 1;
+    else {
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      suggestIndex = (suggestIndex + delta + suggestItems.length) % suggestItems.length;
     }
-    window.browser.go(address.value);
-    address.blur();
+    address.value = suggestItems[suggestIndex].url;
+    renderSuggest();
+    const active = suggestPanel.querySelector('.suggest-row.active');
+    active?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (e.key === 'Enter') {
+    const picked = suggestOpen && suggestIndex >= 0 ? suggestItems[suggestIndex] : null;
+    goAddress(picked ? picked.url : address.value);
   } else if (e.key === 'Escape') {
+    if (suggestOpen) {
+      closeSuggest();
+      return;
+    }
     address.blur();
     render();
   }
 });
-
+address.addEventListener('blur', () => {
+  setTimeout(() => {
+    if (document.activeElement !== address && !suggestPanel.contains(document.activeElement)) closeSuggest();
+  }, 0);
+});
 document.addEventListener(
   'pointerdown',
   () => {
@@ -1073,3 +1299,4 @@ document.addEventListener(
 );
 
 refreshBookmarks();
+refreshHistory();
